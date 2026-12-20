@@ -1,0 +1,1308 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Class Points</title>
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700;800;900&family=Fredoka:wght@600;700&display=swap" rel="stylesheet">
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<style>
+  :root { --red:#ce1f07; --ink:#111; --muted:#6b6b6b; --line:#e6e6e6; --bg:#f7f7f7; --good:#3d9a6a; --bad:#d45454; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:'Montserrat',sans-serif; color:var(--ink); background:transparent; }
+  #app { background:#fff; border:3px solid var(--red); border-radius:16px; min-height:100vh; overflow:hidden; }
+  .hidden { display:none !important; }
+  button { font-family:inherit; cursor:pointer; }
+  input, select, textarea { font-family:inherit; font-size:14px; }
+
+  /* Header */
+  header { display:flex; align-items:center; gap:12px; padding:10px 16px; background:#111; color:#fff; flex-wrap:wrap; }
+  .logo { font-weight:900; font-size:20px; letter-spacing:.5px; }
+  .logo span { color:var(--red); }
+  #classSel { background:#222; color:#fff; border:1px solid #444; border-radius:8px; padding:7px 10px; font-weight:700; }
+  .tabs { display:flex; gap:4px; margin-left:auto; flex-wrap:wrap; }
+  .tab { background:transparent; color:#ccc; border:none; padding:8px 14px; border-radius:8px; font-weight:700; font-size:14px; }
+  .tab.active { background:var(--red); color:#fff; }
+  .tab:hover:not(.active) { background:#222; color:#fff; }
+  .signout { background:transparent; border:1px solid #444; color:#aaa; border-radius:8px; padding:6px 10px; font-size:12px; }
+  .demo-banner { background:#fff4d6; color:#7a5a00; text-align:center; font-size:13px; font-weight:600; padding:6px; }
+
+  main { padding:16px; background:var(--bg); min-height:calc(100vh - 60px); }
+  .btn { background:#fff; border:1.5px solid var(--line); border-radius:10px; padding:8px 14px; font-weight:700; font-size:14px; color:var(--ink); }
+  .btn:hover { border-color:#bbb; }
+  .btn.red { background:var(--red); color:#fff; border-color:var(--red); }
+  .btn.dark { background:#111; color:#fff; border-color:#111; }
+  .btn:disabled { opacity:.45; cursor:default; }
+  .empty { text-align:center; color:var(--muted); padding:60px 20px; font-weight:600; }
+
+  /* Board */
+  .bar { display:flex; align-items:center; gap:10px; margin-bottom:14px; flex-wrap:wrap; }
+  .bar .note { color:var(--muted); font-size:13px; font-weight:600; }
+  .spacer { flex:1; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(150px,1fr)); gap:14px; }
+  .tile { position:relative; border:none; border-radius:18px; aspect-ratio:1/0.82; padding:14px 10px; display:flex; flex-direction:column; align-items:center; justify-content:space-between; box-shadow:0 2px 6px rgba(0,0,0,.08); transition:transform .1s; }
+  .tile:hover { transform:translateY(-2px); }
+  .tile.sel { outline:4px solid #111; }
+  .tname { font-weight:700; font-size:18px; color:#222; text-align:center; line-height:1.15; }
+  .badge { min-width:52px; height:52px; border-radius:26px; background:#fff; display:flex; align-items:center; justify-content:center; font-weight:800; font-size:22px; border:3px solid #ddd; padding:0 8px; }
+  .badge.pos { border-color:var(--good); color:#1f6b45; }
+  .badge.neg { border-color:var(--bad); color:#a12f2f; }
+
+  /* Popover */
+  #pop { position:fixed; z-index:50; width:330px; background:#fff; border-radius:16px; box-shadow:0 10px 30px rgba(0,0,0,.25); padding:14px; }
+  .pop-head { display:flex; align-items:center; margin-bottom:10px; }
+  .pop-head b { font-size:17px; }
+  .pop-x { margin-left:auto; border:none; background:none; font-size:20px; color:var(--muted); }
+  .pop-label { font-size:11px; font-weight:800; letter-spacing:1px; color:var(--muted); margin:8px 0 6px; text-transform:uppercase; }
+  .bgrid { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .bbtn { display:flex; align-items:center; gap:8px; background:#fff; border:2px solid; border-radius:12px; padding:8px; text-align:left; font-weight:600; font-size:13px; }
+  .bbtn.pos { border-color:#bfe3cf; } .bbtn.pos:hover { background:#eef9f2; }
+  .bbtn.neg { border-color:#f0c4c4; } .bbtn.neg:hover { background:#fdf0f0; }
+  .bbtn .em { font-size:20px; }
+  .bbtn .pts { margin-left:auto; font-weight:800; }
+  .bbtn.pos .pts { color:var(--good); } .bbtn.neg .pts { color:var(--bad); }
+  .custom { display:flex; gap:6px; margin-top:10px; }
+  .custom input { border:1.5px solid var(--line); border-radius:8px; padding:7px; }
+  .custom input[type=number] { width:64px; }
+  .custom input[type=text] { flex:1; min-width:0; }
+
+  /* Picker */
+  .picker { max-width:760px; margin:20px auto; text-align:center; }
+  .bigname { font-size:clamp(48px, 9vw, 96px); font-weight:900; min-height:1.3em; margin:10px 0 18px; }
+  .bigname.rolling { color:#999; }
+  .pick-row { display:flex; justify-content:center; gap:12px; flex-wrap:wrap; }
+  .pickbtn { background:#4cbb5f; color:#fff; border:none; border-radius:14px; padding:14px 34px; font-size:22px; font-weight:800; }
+  .resetbtn { background:#e9e9e9; border:none; border-radius:14px; padding:14px 26px; font-size:18px; font-weight:600; }
+  .score-row { display:flex; justify-content:center; gap:10px; margin-top:16px; flex-wrap:wrap; }
+  .score-row .btn { font-size:16px; padding:10px 18px; }
+  .btn.correct { border-color:var(--good); color:#1f6b45; } .btn.correct:hover { background:#eef9f2; }
+  .btn.incorrect { border-color:var(--bad); color:#a12f2f; } .btn.incorrect:hover { background:#fdf0f0; }
+  .scored { margin-top:16px; font-weight:700; color:var(--muted); }
+  .count { color:var(--muted); margin:18px 0 10px; font-weight:600; }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; justify-content:center; }
+  .chip { background:#e9e9e9; border-radius:14px; padding:4px 11px; font-weight:700; font-size:14px; color:#444; }
+
+  /* Report + Setup */
+  .card { background:#fff; border:1px solid var(--line); border-radius:14px; padding:16px; margin-bottom:16px; }
+  .card h3 { margin:0 0 10px; font-size:16px; }
+  .hint { color:var(--muted); font-size:12.5px; margin:4px 0 10px; line-height:1.45; }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  th, td { padding:8px 10px; border-bottom:1px solid var(--line); text-align:left; }
+  th { font-size:12px; text-transform:uppercase; letter-spacing:.5px; color:var(--muted); }
+  td.num, th.num { text-align:right; }
+  tr.srow { cursor:pointer; } tr.srow:hover { background:#fafafa; }
+  .detail td { background:#fafafa; padding:6px 10px 12px 28px; }
+  .log { display:flex; gap:10px; align-items:center; font-size:13px; padding:3px 0; }
+  .log .when { color:var(--muted); width:150px; }
+  .log .p { font-weight:800; width:40px; text-align:right; }
+  .log .del { margin-left:auto; border:none; background:none; color:#bbb; font-size:16px; }
+  .log .del:hover { color:var(--bad); }
+  .pos-t { color:var(--good); } .neg-t { color:var(--bad); }
+  .field { border:1.5px solid var(--line); border-radius:8px; padding:7px 9px; }
+  textarea.field { width:100%; min-height:160px; resize:vertical; }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:8px; }
+  .beh-row input.em { width:52px; text-align:center; font-size:18px; }
+  .beh-row input.lbl { flex:1; min-width:140px; }
+  .beh-row input.pts { width:70px; }
+  details summary { cursor:pointer; font-weight:700; }
+  pre { background:#111; color:#eee; padding:12px; border-radius:8px; font-size:12px; overflow:auto; }
+
+  /* Login */
+  .login { max-width:360px; margin:70px auto; background:#fff; border:1px solid var(--line); border-radius:16px; padding:26px; }
+  .login h2 { margin:0 0 16px; }
+  .login input { width:100%; margin-bottom:10px; }
+  .err { color:var(--bad); font-size:13px; min-height:18px; }
+
+  /* Full-screen name reveal */
+  #reveal { position:fixed; inset:0; z-index:100; background:radial-gradient(circle at 50% 45%, #f4f7f3 0%, #e6ece5 100%); overflow:hidden; cursor:pointer; }
+  #reveal .rv-name { position:absolute; left:5vw; right:5vw; top:12vh; bottom:12vh; display:flex; align-items:center; justify-content:center;
+    animation:rvPop .7s cubic-bezier(.2,1.6,.4,1) both; }
+  #reveal .rv-name svg { width:100%; height:100%; overflow:visible; filter:drop-shadow(0 8px 10px rgba(0,0,0,.18)); }
+  #reveal .rv-name text { font-family:'Fredoka','Montserrat',sans-serif; font-weight:700; paint-order:stroke; stroke-linejoin:round; }
+  #reveal .streamer { position:absolute; top:-5%; width:8vw; height:75vh; animation:rvDrop 1s cubic-bezier(.3,1.3,.5,1) both, rvSway 3s ease-in-out infinite alternate; }
+  #reveal .star { position:absolute; width:6vw; max-width:80px; min-width:34px; animation:rvStar .6s cubic-bezier(.2,1.8,.4,1) both, rvSpin 4s ease-in-out infinite alternate; }
+  #reveal .bar { position:absolute; left:0; bottom:0; height:6px; background:var(--red); animation:rvBar linear both; }
+  @keyframes rvPop { 0%{transform:scale(.2) rotate(-6deg); opacity:0} 100%{transform:scale(1) rotate(0); opacity:1} }
+  @keyframes rvDrop { 0%{transform:translateY(-100%)} 100%{transform:translateY(0)} }
+  @keyframes rvSway { 0%{rotate:-3deg} 100%{rotate:3deg} }
+  @keyframes rvStar { 0%{transform:scale(0)} 100%{transform:scale(1)} }
+  @keyframes rvSpin { 0%{rotate:-12deg; translate:0 0} 100%{rotate:12deg; translate:0 -10px} }
+  @keyframes rvBar { 0%{width:100%} 100%{width:0} }
+  #reveal.out { animation:rvOut .35s ease both; }
+  #reveal .rv-stage { position:absolute; left:2vw; right:2vw; top:4vh; bottom:4vh; width:96vw; height:92vh; overflow:visible; filter:drop-shadow(0 8px 10px rgba(0,0,0,.15)); }
+  .stage-name { font-family:'Fredoka','Montserrat',sans-serif; font-weight:700; paint-order:stroke; stroke-linejoin:round; }
+  .anim .nm { transform-box:fill-box; transform-origin:center; animation:rvPop .7s cubic-bezier(.2,1.6,.4,1) both; }
+  .anim.an-bounce .nm { animation:rvBounce 1.2s ease-out both; }
+  .anim .drawin { stroke-dasharray:1; stroke-dashoffset:1; animation:rvDraw .9s ease forwards; }
+  .anim .popin { transform-box:fill-box; transform-origin:center; animation:rvStar .55s cubic-bezier(.2,1.8,.4,1) both; }
+  .anim.an-float .popin { animation:rvStar .55s cubic-bezier(.2,1.8,.4,1) both, rvFloat 2.2s ease-in-out .8s infinite alternate; }
+  #reveal .sparkle { position:absolute; animation:rvTwinkle 1.4s ease-in-out infinite; text-shadow:0 0 8px rgba(255,255,255,.9); }
+  @keyframes rvDraw { to { stroke-dashoffset:0; } }
+  @keyframes rvFloat { 0%{translate:0 0} 100%{translate:0 -14px} }
+  @keyframes rvBounce { 0%{transform:translateY(-140%)} 45%{transform:translateY(0)} 62%{transform:translateY(-14%)} 78%{transform:translateY(0)} 90%{transform:translateY(-4%)} 100%{transform:translateY(0)} }
+  @keyframes rvTwinkle { 0%,100%{opacity:.15; transform:scale(.5)} 50%{opacity:1; transform:scale(1.15) rotate(20deg)} }
+
+  /* Decoration editor */
+  #editor { position:fixed; inset:0; z-index:90; background:rgba(0,0,0,.55); display:flex; align-items:center; justify-content:center; padding:2vh 2vw; }
+  #editor.fullpage { position:static; background:transparent; padding:12px; }
+  .ed-wrap { background:#fff; border-radius:16px; width:min(1100px,100%); max-height:96vh; overflow:auto; padding:14px; }
+  #editor.fullpage .ed-wrap { max-height:none; }
+  .ed-top { display:flex; align-items:center; gap:8px; margin-bottom:10px; flex-wrap:wrap; }
+  .ed-top b { font-size:18px; }
+  .ed-stage { border:2px solid var(--line); border-radius:12px; overflow:hidden; }
+  #edSvg { display:block; width:100%; height:auto; aspect-ratio:5/3; touch-action:none; user-select:none; }
+  #edSvg .selring { fill:none; stroke:var(--red); stroke-width:4; stroke-dasharray:10 8; }
+  #edSvg g.stk { cursor:grab; }
+  .ed-tabs { display:flex; gap:6px; margin:10px 0 8px; flex-wrap:wrap; }
+  .ed-tab { border:none; background:#eee; border-radius:10px; padding:8px 14px; font-weight:700; font-size:14px; }
+  .ed-tab.active { background:#111; color:#fff; }
+  .ed-panel { min-height:70px; }
+  .ed-msg { font-weight:700; min-height:20px; margin-top:6px; }
+  .sw { width:34px; height:34px; border-radius:50%; border:3px solid #fff; box-shadow:0 0 0 1.5px #ccc; }
+  .sw.big { width:42px; height:42px; }
+  .sw.on { box-shadow:0 0 0 3px #111; }
+  .brush { width:46px; height:40px; border-radius:10px; border:1.5px solid var(--line); background:#fff; display:flex; align-items:center; justify-content:center; }
+  .brush span { border-radius:50%; display:block; box-shadow:0 0 0 1px #ccc; }
+  .brush.on { border-color:#111; border-width:2.5px; }
+  .stk-grid { display:flex; flex-wrap:wrap; gap:4px; }
+  .stk-btn { font-size:26px; width:46px; height:46px; border:none; background:#f3f3f3; border-radius:10px; }
+  .stk-btn:hover { background:#e4e4e4; }
+  .stk-ctl { margin-top:10px; }
+  .anim-btn.on { background:#111; color:#fff; border-color:#111; }
+  .stu { max-width:900px; margin:20px auto; padding:0 16px; }
+  .stu h2 { font-size:18px; margin:18px 0 8px; }
+  .thumbs { display:grid; grid-template-columns:repeat(auto-fill,minmax(190px,1fr)); gap:10px; }
+  .thumb-card { border:1px solid var(--line); border-radius:12px; padding:8px; }
+  .thumb-card svg { width:100%; height:auto; aspect-ratio:5/3; display:block; border-radius:8px; }
+  .thumb-card .tc-row { display:flex; align-items:center; gap:4px; margin-top:6px; font-size:13px; }
+  .thumb-card .tc-row b { flex:1; }
+  .thumb-card .btn { padding:4px 8px; font-size:12px; }
+  .pin { font-family:monospace; font-size:14px; background:#f3f3f3; border-radius:6px; padding:1px 6px; }
+
+  /* PIN slips (print only) */
+  #printArea { display:none; }
+  @media print {
+    body.printing #app, body.printing #toast, body.printing #reveal, body.printing #editor, body.printing #pop { display:none !important; }
+    body.printing #printArea { display:block; }
+    .slips { display:grid; grid-template-columns:1fr 1fr 1fr; gap:0; }
+    .slip { border:1px dashed #999; padding:14px; text-align:center; break-inside:avoid; font-family:'Montserrat',sans-serif; }
+    .slip-t { font-size:10px; color:#666; text-transform:uppercase; letter-spacing:1px; }
+    .slip-n { font-size:22px; font-weight:800; margin:6px 0; }
+    .slip-p { font-size:18px; } .slip-p b { letter-spacing:3px; }
+    .slip-h { font-size:9px; color:#666; margin-top:6px; }
+  }
+  @keyframes rvOut { to { opacity:0; transform:scale(1.04); } }
+
+  /* Toast */
+  #toast { position:fixed; bottom:20px; left:50%; transform:translateX(-50%); background:#111; color:#fff; border-radius:12px; padding:10px 16px; font-weight:600; display:flex; gap:12px; align-items:center; z-index:60; box-shadow:0 6px 20px rgba(0,0,0,.3); }
+  #toast button { background:var(--red); color:#fff; border:none; border-radius:8px; padding:5px 12px; font-weight:700; }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <div class="logo">Class <span>Points</span></div>
+    <select id="classSel" class="hidden"></select>
+    <nav class="tabs hidden" id="tabs">
+      <button class="tab" data-view="board">Board</button>
+      <button class="tab" data-view="picker">Picker</button>
+      <button class="tab" data-view="report">Report</button>
+      <button class="tab" data-view="setup">Setup</button>
+    </nav>
+    <button class="signout hidden" id="signoutBtn">Sign out</button>
+  </header>
+  <div class="demo-banner hidden" id="demoBanner">Demo mode: nothing is saved. Paste your Firebase config at the top of the file to go live.</div>
+
+  <div id="loginView" class="hidden">
+    <div class="login">
+      <h2>Sign in</h2>
+      <input class="field" id="email" type="email" placeholder="Email" autocomplete="username">
+      <input class="field" id="pw" type="password" placeholder="Password" autocomplete="current-password">
+      <div class="err" id="loginErr"></div>
+      <button class="btn red" id="loginBtn" style="width:100%">Sign in</button>
+    </div>
+  </div>
+
+  <div id="studentView" class="hidden"></div>
+  <main id="mainView" class="hidden">
+    <section id="view-board"></section>
+    <section id="view-picker" class="hidden"></section>
+    <section id="view-report" class="hidden"></section>
+    <section id="view-setup" class="hidden"></section>
+  </main>
+</div>
+
+<div id="pop" class="hidden"></div>
+<div id="toast" class="hidden"></div>
+<div id="reveal" class="hidden"></div>
+<div id="editor" class="hidden"></div>
+<div id="printArea"></div>
+
+<script>
+/* ============================================================
+   1) PASTE YOUR FIREBASE CONFIG HERE (same one your other tools use).
+      Leave apiKey empty to run in demo mode.
+   ============================================================ */
+const FIREBASE_CONFIG = {
+  apiKey: "",
+  authDomain: "",
+  databaseURL: "",
+  projectId: ""
+};
+const ROOT = "classPoints";   // top-level node in Realtime Database
+const PUB  = "nameDecor";     // shared node for name decorations (student page reads/writes here)
+
+/* 2) STUDENT DECORATING PAGE: make a copy of this file, then change these two lines in the copy.
+      (Setup → Name decorations shows your exact teacher ID.) */
+const MODE = "teacher";       // "teacher" or "student"
+const TEACHER_UID = "";       // student copy only
+
+/* ============================================================ */
+const IS_DEMO = !FIREBASE_CONFIG.apiKey;
+const TILE_COLORS = ['#8db8e3','#efd56e','#f0b46a','#c9ad94','#b59fd6','#e86d6d','#8fc9a0','#7fc8bf','#e9a6c8','#c4d9e6'];
+const DEFAULT_BEHAVIORS = {
+  b1:{e:'🙋',l:'Participating',p:1,o:1},
+  b2:{e:'💡',l:'Great thinking',p:1,o:2},
+  b3:{e:'🤝',l:'Helping others',p:1,o:3},
+  b4:{e:'⭐',l:'On task',p:1,o:4},
+  b5:{e:'📱',l:'Off task',p:-1,o:5},
+  b6:{e:'🗣️',l:'Talking out',p:-1,o:6},
+  b7:{e:'🪑',l:'Out of seat',p:-1,o:7},
+  b8:{e:'🎒',l:'Unprepared',p:-1,o:8}
+};
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const todayStr = () => { const d=new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); };
+const fmtDate = t => t ? new Date(t).toLocaleDateString(undefined,{month:'short',day:'numeric'}) : 'the beginning';
+const fmtWhen = t => new Date(t).toLocaleString(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
+const signed = n => (n>0?'+':'') + n;
+
+/* ---------------- Storage layer (Firebase or in-memory demo) ---------------- */
+function makeFirebaseStore(uid){
+  const base = firebase.database().ref(`${ROOT}/${uid}`);
+  const pub = firebase.database().ref(`${PUB}/${uid}`);
+  return {
+    listen(path, cb){ const r=base.child(path); const h=r.on('value', s=>cb(s.val())); return ()=>r.off('value',h); },
+    update(obj){ return base.update(obj); },
+    listenPub(path, cb){ const r=pub.child(path); const h=r.on('value', s=>cb(s.val())); return ()=>r.off('value',h); },
+    updatePub(obj){ return pub.update(obj); },
+    key(){ return base.push().key; },
+    ts(){ return firebase.database.ServerValue.TIMESTAMP; }
+  };
+}
+function makeMemStore(){
+  const mem = {}; let listeners = [];
+  const get = parts => { let o=mem; for(const p of parts){ if(o==null) return null; o=o[p]; } return o===undefined?null:JSON.parse(JSON.stringify(o)); };
+  const set = (parts,val) => {
+    let o=mem;
+    for(let i=0;i<parts.length-1;i++){ if(typeof o[parts[i]]!=='object'||o[parts[i]]===null) o[parts[i]]={}; o=o[parts[i]]; }
+    const k=parts[parts.length-1];
+    if(val===null||val===undefined) delete o[k]; else o[k]=JSON.parse(JSON.stringify(val));
+  };
+  return {
+    listen(path, cb){ const l={parts:path.split('/'),cb}; listeners.push(l); setTimeout(()=>cb(get(l.parts)),0); return ()=>{ listeners=listeners.filter(x=>x!==l); }; },
+    update(obj){ for(const [k,v] of Object.entries(obj)) set(k.split('/'),v); [...listeners].forEach(l=>{ if(listeners.includes(l)) l.cb(get(l.parts)); }); return Promise.resolve(); },
+    listenPub(path, cb){ return this.listen('_pub/'+path, cb); },
+    updatePub(obj){ const o={}; for(const [k,v] of Object.entries(obj)) o['_pub/'+k]=v; return this.update(o); },
+    key(){ return 'k'+Date.now().toString(36)+Math.random().toString(36).slice(2,8); },
+    ts(){ return Date.now(); }
+  };
+}
+let Store = null;
+
+/* ---------------- State ---------------- */
+const S = {
+  classes:{}, behaviors:{}, settings:{correct:1,incorrect:0}, events:{}, picker:{},
+  cid:null, view:'board', sort:'az', range:'period', reportOpen:new Set(),
+  undo:[], rolling:false, pop:null, seeded:false, loaded:{classes:false,settings:false}
+};
+let unsubClass = [];
+
+/* ---------------- Auth / start (boot() runs at the end of the script) ---------------- */
+function boot(){
+  if(MODE==='student') return bootStudent();
+  if(IS_DEMO){
+    $('#demoBanner').classList.remove('hidden');
+    start(null);
+  } else {
+    firebase.initializeApp(FIREBASE_CONFIG);
+    firebase.auth().onAuthStateChanged(u => u ? start(u.uid) : showLogin());
+    $('#loginBtn').onclick = doLogin;
+    $('#pw').addEventListener('keydown', e => { if(e.key==='Enter') doLogin(); });
+    $('#signoutBtn').onclick = () => firebase.auth().signOut().then(()=>location.reload());
+  }
+}
+function showLogin(){ $('#loginView').classList.remove('hidden'); $('#mainView').classList.add('hidden'); }
+function doLogin(){
+  $('#loginErr').textContent='';
+  firebase.auth().signInWithEmailAndPassword($('#email').value.trim(), $('#pw').value)
+    .catch(e => $('#loginErr').textContent = e.code==='auth/invalid-credential' ? 'Email or password is incorrect.' : e.message);
+}
+
+function start(uid){
+  Store = IS_DEMO ? makeMemStore() : makeFirebaseStore(uid);
+  S.uid = uid;
+  $('#loginView').classList.add('hidden');
+  $('#mainView').classList.remove('hidden');
+  $('#classSel').classList.remove('hidden');
+  $('#tabs').classList.remove('hidden');
+  if(!IS_DEMO) $('#signoutBtn').classList.remove('hidden');
+  if(IS_DEMO) seedDemo();
+
+  Store.listen('classes', v => { S.classes=v||{}; S.loaded.classes=true; ensurePins(); publishRoster(); ensureClass(); render(); maybeRenderSetup(); });
+  Store.listen('settings', v => { S.settings=Object.assign({correct:1,incorrect:0}, v||{}); S.loaded.settings=true; ensureClass(); render(); });
+  Store.listen('behaviors', v => {
+    if(v==null && !S.seeded){ S.seeded=true; Store.update({behaviors:DEFAULT_BEHAVIORS}); return; }
+    S.behaviors=v||{}; render(); maybeRenderSetup();
+  });
+  setView('board');
+}
+
+function seedDemo(){
+  const names = ['Rivera, Ava','Chen, Ben','Okafor, Chloe','Patel, Dev','Nguyen, Ella','Brooks, Finn','Garcia, Gia','Hughes, Henry',
+    'Ibrahim, Isla','Jones, Jack','Kim, Kai','Lopez, Lena','Moore, Max','Novak, Nora','Owens, Owen','Price, Piper','Quinn, Reese',
+    'Shah, Sam','Turner, Tess','Vega, Victor','Ward, Wes','Young, Zoe','Moreno, Max','Bell, Ava'];
+  const students = {};
+  parseRoster(names.join('\n')).forEach((s,i)=> students['s'+i] = {f:s.f,l:s.l,active:true});
+  Store.update({ 'classes/demo1': {name:'Core 1 (demo)', periodStart:0, students} });
+}
+
+/* ---------------- Helpers ---------------- */
+function sortedClassIds(){ return Object.keys(S.classes).sort((a,b)=>(S.classes[a].name||'').localeCompare(S.classes[b].name||'', undefined, {numeric:true})); }
+function ensureClass(){
+  if(!S.loaded.classes || !S.loaded.settings) return;
+  if(S.cid && S.classes[S.cid]) return;
+  const last = S.settings.lastClass;
+  chooseClass(last && S.classes[last] ? last : (sortedClassIds()[0] || null));
+}
+function chooseClass(cid, remember){
+  if(cid===S.cid) return;
+  unsubClass.forEach(f=>f()); unsubClass=[];
+  S.cid=cid; S.events={}; S.picker={}; S.designsRaw={}; S.reportOpen.clear(); closePop();
+  if(cid){
+    unsubClass.push(Store.listenPub(`designs/${cid}`, v => { S.designsRaw=v||{}; maybeRenderSetup(); }));
+    unsubClass.push(Store.listen(`events/${cid}`, v => { S.events=v||{}; render(); }));
+    unsubClass.push(Store.listen(`picker/${cid}`, v => { S.picker=v||{}; if(S.view==='picker') renderPicker(); }));
+    if(remember) Store.update({'settings/lastClass': cid});
+  }
+  render();
+}
+const curClass = () => S.cid ? S.classes[S.cid] : null;
+function activeStudents(){ return studentsOf(S.cid); }
+function studentsOf(cid){
+  const c=cid && S.classes[cid]; if(!c||!c.students) return [];
+  return Object.entries(c.students).filter(([,s])=>s.active!==false).map(([id,s])=>({id,f:s.f||'',l:s.l||''}))
+    .sort((a,b)=>a.f.localeCompare(b.f)||a.l.localeCompare(b.l));
+}
+// First name only; "First L." (or more letters) only when first names collide
+function displayNames(list){
+  const out={}, groups={};
+  list.forEach(s => (groups[s.f.toLowerCase()] ||= []).push(s));
+  Object.values(groups).forEach(g=>{
+    if(g.length===1){ out[g[0].id]=g[0].f; return; }
+    let n=1;
+    while(n<15){ const labs=g.map(s=>s.l.slice(0,n).toLowerCase()); if(new Set(labs).size===labs.length) break; n++; }
+    g.forEach(s=> out[s.id] = s.l ? `${s.f} ${s.l.slice(0,n)}.` : s.f);
+  });
+  return out;
+}
+function colorFor(id){ let h=0; for(const c of id) h=(h*31+c.charCodeAt(0))>>>0; return TILE_COLORS[h%TILE_COLORS.length]; }
+function eventList(){ return Object.entries(S.events).map(([k,e])=>({k,...e})); }
+function periodTotals(){
+  const start=(curClass()||{}).periodStart||0, t={};
+  eventList().forEach(e=>{ if((e.t||0)>=start) t[e.s]=(t[e.s]||0)+(Number(e.p)||0); });
+  return t;
+}
+function sortedBehaviors(){ return Object.entries(S.behaviors).map(([id,b])=>({id,...b})).sort((a,b)=>(a.o||0)-(b.o||0)); }
+
+/* ---------------- Speech (built-in browser voices, nothing sent anywhere) ---------------- */
+const canSpeak = 'speechSynthesis' in window;
+let voices = [];
+// Rank voices so the most natural-sounding ones come first:
+// Edge "Natural" (Aria, Jenny, Guy...) > other online/cloud voices > Google > everything else
+const voiceRank = v => /natural/i.test(v.name) ? 0 : /online|neural|enhanced|premium/i.test(v.name) ? 1 : /google/i.test(v.name) ? 2 : 3;
+const isGoodVoice = v => voiceRank(v) < 2;
+function loadVoices(){
+  if(!canSpeak) return;
+  voices = speechSynthesis.getVoices().filter(v=>/^en/i.test(v.lang))
+    .sort((a,b)=> voiceRank(a)-voiceRank(b) || (/en-US/i.test(b.lang)-/en-US/i.test(a.lang)) || a.name.localeCompare(b.name));
+  if(S.view==='setup') maybeRenderSetup();
+}
+if(canSpeak){ loadVoices(); speechSynthesis.onvoiceschanged = loadVoices; }
+function speak(text){
+  if(!canSpeak || !text) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  // Saved voice if this device has it; otherwise the best-ranked voice on this device
+  const v = voices.find(v=>v.name===S.settings.voice) || voices[0]; if(v) u.voice = v;
+  u.rate = Number(S.settings.rate)||1;
+  speechSynthesis.speak(u);
+}
+// What gets SAID: the Setup-only pronunciation if there is one; otherwise first name
+// (plus full last name when two students share a first name).
+function spokenName(sid){
+  const c=curClass(); const s=c && c.students && c.students[sid]; if(!s) return '';
+  if(s.say) return s.say;
+  const dup = activeStudents().some(o=>o.id!==sid && o.f.toLowerCase()===(s.f||'').toLowerCase());
+  return dup ? `${s.f} ${s.l}` : s.f;
+}
+const speechOn = () => S.settings.speak !== false;
+
+/* ---------------- Awarding points ---------------- */
+function award(sids, beh){
+  if(!S.cid || !sids.length) return;
+  const cid=S.cid, upd={}, keys=[];
+  sids.forEach(sid=>{
+    const k=Store.key(); keys.push(k);
+    upd[`events/${cid}/${k}`] = { s:sid, b:beh.id||'_custom', l:beh.l||'Points', e:beh.e||'✏️', p:Number(beh.p)||0, t:Store.ts() };
+  });
+  Store.update(upd);
+  S.undo.push({cid, keys});
+  if(S.undo.length>30) S.undo.shift();
+  const names=displayNames(activeStudents());
+  const who = sids.length===1 ? names[sids[0]] : `${sids.length} students`;
+  toast(`${beh.e||''} ${esc(who)}: ${signed(Number(beh.p)||0)} (${esc(beh.l)})`, true);
+  if(S.settings.speakAwards && speechOn() && beh.id!=='_correct' && beh.id!=='_incorrect'){
+    const p=Number(beh.p)||0, amt=`${p<0?'minus':'plus'} ${Math.abs(p)}`;
+    speak(`${sids.length===1 ? spokenName(sids[0]) : 'Everyone'}, ${amt}, ${beh.l}`);
+  }
+  return keys;
+}
+function undoLast(){
+  const u=S.undo.pop(); if(!u) return;
+  const upd={}; u.keys.forEach(k=>upd[`events/${u.cid}/${k}`]=null);
+  Store.update(upd); toast('Undone');
+}
+let toastTimer;
+function toast(html, withUndo){
+  const t=$('#toast');
+  t.innerHTML = `<span>${html}</span>` + (withUndo ? '<button id="toastUndo">Undo</button>' : '');
+  t.classList.remove('hidden');
+  if(withUndo) $('#toastUndo').onclick = () => { undoLast(); };
+  clearTimeout(toastTimer); toastTimer=setTimeout(()=>t.classList.add('hidden'), 3500);
+}
+
+/* ---------------- Views ---------------- */
+function setView(v){
+  S.view=v; closePop();
+  document.querySelectorAll('.tab').forEach(b=>b.classList.toggle('active', b.dataset.view===v));
+  ['board','picker','report','setup'].forEach(x=>$('#view-'+x).classList.toggle('hidden', x!==v));
+  render(); if(v==='setup') renderSetup();
+}
+document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>setView(b.dataset.view));
+$('#classSel').onchange = e => chooseClass(e.target.value, true);
+
+function render(){
+  renderHeader();
+  if(S.view==='board') renderBoard();
+  else if(S.view==='picker') renderPicker();
+  else if(S.view==='report') renderReport();
+}
+function renderHeader(){
+  const sel=$('#classSel'), ids=sortedClassIds();
+  sel.innerHTML = ids.length ? ids.map(id=>`<option value="${id}" ${id===S.cid?'selected':''}>${esc(S.classes[id].name)}</option>`).join('') : '<option>No classes yet</option>';
+}
+const noClassMsg = () => `<div class="empty">No class selected yet.<br><br><button class="btn red" onclick="setView('setup')">Add a class in Setup</button></div>`;
+
+/* ----- Board ----- */
+function renderBoard(){
+  const el=$('#view-board'), cls=curClass();
+  if(!cls) { el.innerHTML=noClassMsg(); return; }
+  const studs=activeStudents(), names=displayNames(studs), tot=periodTotals();
+  if(S.sort==='pts') studs.sort((a,b)=>(tot[b.id]||0)-(tot[a.id]||0));
+  if(!studs.length){ el.innerHTML=`<div class="empty">This class has no students yet. Add a roster in Setup.</div>`; return; }
+  el.innerHTML = `
+    <div class="bar">
+      <span class="note">Points since ${fmtDate(cls.periodStart)}</span>
+      <span class="spacer"></span>
+      <select class="field" id="sortSel">
+        <option value="az" ${S.sort==='az'?'selected':''}>A–Z</option>
+        <option value="pts" ${S.sort==='pts'?'selected':''}>Most points</option>
+      </select>
+      <button class="btn" id="wholeBtn">👥 Whole class</button>
+      <button class="btn" id="undoBtn" ${S.undo.length?'':'disabled'}>↶ Undo</button>
+    </div>
+    <div class="grid">${studs.map(s=>{
+      const n=tot[s.id]||0;
+      return `<button class="tile ${S.pop&&S.pop.target===s.id?'sel':''}" data-sid="${s.id}" style="background:${colorFor(s.id)}">
+        <span class="tname">${esc(names[s.id])}</span>
+        <span class="badge ${n>0?'pos':n<0?'neg':''}">${n}</span></button>`;
+    }).join('')}</div>`;
+  $('#sortSel').onchange = e => { S.sort=e.target.value; renderBoard(); };
+  $('#wholeBtn').onclick = e => openPop('all', e.currentTarget);
+  $('#undoBtn').onclick = undoLast;
+  el.querySelectorAll('.tile').forEach(t => t.onclick = () => openPop(t.dataset.sid, t));
+}
+
+/* ----- Popover ----- */
+function openPop(target, anchor){
+  S.pop={target};
+  const names=displayNames(activeStudents());
+  const title = target==='all' ? 'Whole class' : names[target];
+  const bs=sortedBehaviors(), pos=bs.filter(b=>b.p>=0), neg=bs.filter(b=>b.p<0);
+  const btn = b => `<button class="bbtn ${b.p<0?'neg':'pos'}" data-bid="${b.id}"><span class="em">${esc(b.e)}</span><span>${esc(b.l)}</span><span class="pts">${signed(b.p)}</span></button>`;
+  const pop=$('#pop');
+  pop.innerHTML = `
+    <div class="pop-head"><b>${esc(title)}</b><button class="pop-x" id="popX">✕</button></div>
+    ${pos.length?`<div class="pop-label">Positive</div><div class="bgrid">${pos.map(btn).join('')}</div>`:''}
+    ${neg.length?`<div class="pop-label">Needs work</div><div class="bgrid">${neg.map(btn).join('')}</div>`:''}
+    <div class="custom"><input type="number" id="cPts" value="1" step="1"><input type="text" id="cLbl" placeholder="Custom reason (optional)"><button class="btn dark" id="cGo">Give</button></div>`;
+  pop.classList.remove('hidden');
+  const targets = target==='all' ? activeStudents().map(s=>s.id) : [target];
+  pop.querySelectorAll('.bbtn').forEach(b => b.onclick = () => { award(targets, {id:b.dataset.bid, ...S.behaviors[b.dataset.bid]}); closePop(); });
+  $('#popX').onclick = closePop;
+  $('#cGo').onclick = () => {
+    const p=parseInt($('#cPts').value,10); if(!p) return;
+    award(targets, {id:'_custom', e:'✏️', l:$('#cLbl').value.trim()||'Custom', p}); closePop();
+  };
+  // position next to anchor
+  const r=anchor.getBoundingClientRect(), w=330, h=pop.offsetHeight, vw=window.innerWidth, vh=window.innerHeight;
+  let left = r.right+10+w < vw ? r.right+10 : (r.left-10-w > 0 ? r.left-10-w : (vw-w)/2);
+  let top = Math.min(Math.max(10, r.top), vh-h-10);
+  pop.style.left=Math.max(8,left)+'px'; pop.style.top=Math.max(8,top)+'px';
+  document.querySelectorAll('.tile').forEach(t=>t.classList.toggle('sel', t.dataset.sid===target));
+}
+function closePop(){ S.pop=null; $('#pop').classList.add('hidden'); document.querySelectorAll('.tile.sel').forEach(t=>t.classList.remove('sel')); }
+document.addEventListener('mousedown', e => {
+  if(!S.pop) return;
+  if(e.target.closest('#pop') || e.target.closest('.tile') || e.target.closest('#wholeBtn') || e.target.closest('#toast')) return;
+  closePop();
+});
+document.addEventListener('keydown', e => { if(e.key==='Escape') closePop(); });
+
+/* ----- Picker ----- */
+function pickerData(){
+  const studs=activeStudents(), names=displayNames(studs), p=S.picker||{}, today=todayStr();
+  const eligible=studs.filter(s=>!(p.skipped && p.skipped[s.id]===today));
+  const called=p.called||{};
+  const pool=eligible.filter(s=>!called[s.id]);
+  const calledList=Object.entries(called).filter(([id])=>names[id]).sort((a,b)=>a[1]-b[1]).map(([id])=>id);
+  return {studs,names,p,eligible,pool,calledList};
+}
+function renderPicker(){
+  if(S.rolling) return;
+  const el=$('#view-picker');
+  if(!curClass()){ el.innerHTML=noClassMsg(); return; }
+  const {names,p,eligible,calledList} = pickerData();
+  const cur = p.current && names[p.current] ? p.current : null;
+  const calledCount = calledList.filter(id=>eligible.some(s=>s.id===id)).length;
+  el.innerHTML = `
+    <div class="picker">
+      <div class="bigname" id="bigName">${cur ? esc(names[cur]) : 'Ready?'}</div>
+      <div class="pick-row">
+        <button class="pickbtn" id="pickBtn">🔀 Pick</button>
+        <button class="resetbtn" id="resetBtn">↻ Reset</button>
+        ${canSpeak ? `<button class="resetbtn" id="spkBtn" title="Say names out loud">${speechOn()?'🔊':'🔇'}</button>` : ''}
+        ${canSpeak && cur ? `<button class="resetbtn" id="sayAgain" title="Say it again">🗣️</button>` : ''}
+      </div>
+      ${cur && !p.scored ? `
+        <div class="score-row">
+          <button class="btn correct" id="corBtn">✅ Correct (${signed(S.settings.correct)})</button>
+          <button class="btn incorrect" id="incBtn">❌ Incorrect (${signed(S.settings.incorrect)})</button>
+          <button class="btn" id="skipBtn">🚫 Not here today</button>
+        </div>` : ''}
+      ${cur && p.scored ? `<div class="scored">${p.scored==='c'?'✅ Marked correct':'❌ Marked incorrect'}</div>` : ''}
+      <div class="count">${calledCount} of ${eligible.length} called</div>
+      <div class="chips">${calledList.map(id=>`<span class="chip">${esc(names[id])}</span>`).join('')}</div>
+    </div>`;
+  $('#pickBtn').onclick = doPick;
+  if($('#spkBtn')) $('#spkBtn').onclick = () => { const on=!speechOn(); S.settings.speak=on; Store.update({'settings/speak':on}); if(!on) speechSynthesis.cancel(); renderPicker(); };
+  if($('#sayAgain')) $('#sayAgain').onclick = () => speak(spokenName(cur));
+  $('#resetBtn').onclick = () => Store.update({[`picker/${S.cid}/called`]:null, [`picker/${S.cid}/current`]:null, [`picker/${S.cid}/scored`]:null});
+  if(cur && !p.scored){
+    $('#corBtn').onclick = () => scorePick(cur, true);
+    $('#incBtn').onclick = () => scorePick(cur, false);
+    $('#skipBtn').onclick = () => Store.update({
+      [`picker/${S.cid}/skipped/${cur}`]: todayStr(), [`picker/${S.cid}/called/${cur}`]: null,
+      [`picker/${S.cid}/current`]: null, [`picker/${S.cid}/scored`]: null });
+  }
+}
+function doPick(){
+  if(S.rolling) return;
+  const {names,pool} = pickerData();
+  if(!pool.length){ toast("Everyone's been called. Hit Reset to start a new round."); return; }
+  const arr=new Uint32Array(1); crypto.getRandomValues(arr);
+  const winner=pool[arr[0]%pool.length];
+  const cid=S.cid, finish = () => {
+    S.rolling=false;
+    if(S.settings.reveal!==false) showReveal(winner.id);
+    if(speechOn()) speak(spokenName(winner.id));
+    Store.update({[`picker/${cid}/current`]:winner.id, [`picker/${cid}/called/${winner.id}`]:Date.now(), [`picker/${cid}/scored`]:null});
+  };
+  if(pool.length===1){ finish(); return; }
+  S.rolling=true;
+  const big=$('#bigName'); big.classList.add('rolling');
+  document.querySelectorAll('.score-row,.scored').forEach(x=>x.remove());
+  let i=0, steps=14;
+  (function spin(){
+    if(i++ < steps){ big.textContent = names[pool[Math.floor(Math.random()*pool.length)].id]; setTimeout(spin, 40+i*8); }
+    else { big.classList.remove('rolling'); finish(); }
+  })();
+}
+/* ----- Full-screen reveal ----- */
+const DECOR_COLORS = ['#e9a72f','#de6f93','#6cbcb0','#8c80c4','#e8975e','#e86d6d','#5fa8d3'];
+function shade(hex, f){ // f<0 darkens, f>0 lightens
+  const n=parseInt(hex.slice(1),16), r=n>>16, g=(n>>8)&255, b=n&255, t=f<0?0:255, p=Math.abs(f);
+  return '#'+[r,g,b].map(c=>Math.round((t-c)*p+c).toString(16).padStart(2,'0')).join('');
+}
+const rand = (a,b) => a+Math.random()*(b-a);
+const pickColor = () => DECOR_COLORS[Math.floor(Math.random()*DECOR_COLORS.length)];
+function starSVG(c){
+  const pts=[]; for(let i=0;i<10;i++){ const r=i%2?19:42, a=Math.PI/5*i-Math.PI/2; pts.push((50+r*Math.cos(a)).toFixed(1)+','+(52+r*Math.sin(a)).toFixed(1)); }
+  return `<svg viewBox="0 0 100 100"><polygon points="${pts.join(' ')}" fill="${shade(c,.8)}" stroke="${c}" stroke-width="7" stroke-linejoin="round"/></svg>`;
+}
+function streamerSVG(c){
+  const w=rand(18,32); let d='M50,0'; for(let y=0;y<600;y+=100) d+=` C${50+w},${y+25} ${50+w},${y+50} 50,${y+50} S${50-w},${y+75} 50,${y+100}`;
+  return `<svg viewBox="0 0 100 600" preserveAspectRatio="none" style="overflow:visible;width:100%;height:96%"><path d="${d}" fill="none" stroke="${c}" stroke-width="7" stroke-linecap="round" vector-effect="non-scaling-stroke" style="stroke-width:9px"/></svg>`;
+}
+/* ================= NAME DECORATIONS =================
+   A design is stored as a JSON string:
+   { c: name color, an: animation, dr: [{c,w,p:"x,y x,y ..."}] drawings, st: [{e,x,y,s,r}] stickers }
+   Everything lives on a 1000 x 600 "stage" so it looks the same on every screen. */
+const NAME_COLORS = ['#7d93a6','#6f9a7f','#c0626b','#d08a45','#b89a3e','#8a78b8','#5d8fc4','#c46f98','#4f9e95','#8c6b55','#444b55','#e0574a'];
+const DRAW_COLORS = ['#e86d6d','#e8975e','#e9a72f','#7fbf6a','#6cbcb0','#5fa8d3','#8c80c4','#de6f93','#333333','#ffffff'];
+const BRUSHES = [6,12,22];
+const STICKERS = ['⭐','🌟','✨','💫','❤️','💙','💚','💜','🔥','🎉','🎈','🎨','🎵','⚡','🌈','☀️','🌙','🪐','🌍','🚀',
+  '🔬','🧪','🧬','⚛️','🔭','🧲','🦠','🌋','🌪️','❄️','⚽','🏀','🏈','⚾','🎮','🤖','🐶','🐱','🦊','🐸','🦄','🐢','🦈','🍕','🍩','👑','😎','🤩'];
+const ANIMS = [['confetti','🎉 Confetti'],['sparkle','✨ Sparkle'],['bounce','🏀 Bounce'],['float','🎈 Float'],['pop','💥 Simple pop']];
+const SVGNS = 'http://www.w3.org/2000/svg';
+
+function parseDesign(raw){ try{ const d = typeof raw==='string' ? JSON.parse(raw) : raw; return d && typeof d==='object' ? d : null; }catch(e){ return null; } }
+function defaultDesign(sid){ return {c: shade(colorFor(sid||'x'), -0.22), an:'confetti', dr:[], st:[]}; }
+
+// Size the name so it fills the stage width, whatever its length
+let measSvg; let fsCache = {};
+function nameFS(name){
+  if(fsCache[name]) return fsCache[name];
+  if(!measSvg){
+    measSvg=document.createElementNS(SVGNS,'svg');
+    measSvg.setAttribute('style','position:absolute;left:-9999px;top:0;width:10px;height:10px;visibility:hidden');
+    measSvg.innerHTML='<text class="stage-name" font-size="100"></text>';
+    document.body.appendChild(measSvg);
+  }
+  const t=measSvg.firstChild; t.textContent=name;
+  let w=0; try{ w=t.getComputedTextLength(); }catch(e){}
+  return fsCache[name] = Math.min(290, 100*800/(w || name.length*58));
+}
+if(document.fonts) document.fonts.ready.then(()=>{ fsCache={}; if(ED) renderEdStage(); });
+
+const pathFromPts = p => { const a=p.trim().split(' '); return 'M'+a[0]+(a.length>1 ? ' L'+a.slice(1).join(' L') : ' l0.1,0'); };
+
+// Inner SVG markup for a design. o.anim = play entrance animations; o.sel = selected sticker index (editor)
+function stageInner(d, name, o={}){
+  const fs=nameFS(name);
+  let s = `<g class="nm"><text class="stage-name" x="500" y="300" text-anchor="middle" dominant-baseline="central"
+    fill="${esc(d.c||'#7d93a6')}" stroke="#eef2f4" stroke-width="${(fs*0.11).toFixed(1)}" font-size="${fs.toFixed(1)}">${esc(name)}</text></g>`;
+  (d.dr||[]).forEach((st,i)=>{
+    s += `<path d="${pathFromPts(st.p)}" fill="none" stroke="${esc(st.c)}" stroke-width="${Number(st.w)||10}" stroke-linecap="round" stroke-linejoin="round"
+      ${o.anim?`pathLength="1" class="drawin" style="animation-delay:${(0.35+Math.min(i,25)*0.05).toFixed(2)}s"`:''}/>`;
+  });
+  (d.st||[]).forEach((k,i)=>{
+    s += `<g transform="translate(${k.x} ${k.y}) rotate(${k.r||0})" data-i="${i}" class="stk">
+      <g ${o.anim?`class="popin" style="animation-delay:${(0.6+Math.min(i,20)*0.08).toFixed(2)}s"`:''}>
+      <text font-size="${k.s||90}" text-anchor="middle" dominant-baseline="central">${esc(k.e)}</text></g>
+      ${o.sel===i?`<circle r="${(k.s||90)*0.62}" class="selring"/>`:''}</g>`;
+  });
+  return s;
+}
+
+/* ----- Full-screen reveal ----- */
+let revealTimer, revealOutTimer;
+function showReveal(sid, secs){
+  const name = displayNames(activeStudents())[sid]; if(!name) return;
+  const d = designFor(sid) || defaultDesign(sid);
+  playReveal(name, d, secs);
+}
+function playReveal(name, d, secs){
+  clearTimeout(revealOutTimer);
+  secs = secs || S.settings.revealSecs || 4;
+  const an = d.an || 'confetti';
+  let decor = '';
+  if(an==='confetti'){
+    [3,12,22, 70,80,89].forEach((x,i)=> decor += `<div class="streamer" style="left:${x+rand(-2,2)}vw;height:${rand(45,80)}vh;animation-delay:${(i*0.06).toFixed(2)}s,${rand(0,1).toFixed(2)}s">${streamerSVG(pickColor())}</div>`);
+    [[30,8],[52,4],[68,14],[20,22],[80,30],[12,70],[88,72],[36,84],[62,86],[46,12]]
+      .forEach(([x,y],i)=> decor += `<div class="star" style="left:${x+rand(-3,3)}vw;top:${y+rand(-3,3)}vh;animation-delay:${(0.35+i*0.07).toFixed(2)}s,${rand(0,1).toFixed(2)}s">${starSVG(pickColor())}</div>`);
+  } else if(an==='sparkle'){
+    for(let i=0;i<26;i++) decor += `<div class="sparkle" style="left:${rand(2,96)}vw;top:${rand(3,92)}vh;font-size:${rand(18,46).toFixed(0)}px;color:${pickColor()};animation-delay:${rand(0,1.6).toFixed(2)}s">✦</div>`;
+  }
+  const ov=$('#reveal');
+  ov.className='';
+  ov.innerHTML = decor + `
+    <svg class="rv-stage anim an-${an}" viewBox="0 0 1000 600" preserveAspectRatio="xMidYMid meet">${stageInner(d, name, {anim:true})}</svg>
+    <div class="bar" style="animation-duration:${secs}s"></div>`;
+  clearTimeout(revealTimer);
+  revealTimer = setTimeout(hideReveal, secs*1000);
+}
+
+/* ----- PINs + shared roster (teacher app) ----- */
+const newPin = () => String(1000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 9000));
+function ensurePins(){
+  if(MODE!=='teacher') return;
+  const upd={};
+  Object.entries(S.classes).forEach(([cid,c])=> Object.entries(c.students||{}).forEach(([sid,s])=>{
+    if(!s.pin) upd[`classes/${cid}/students/${sid}/pin`] = newPin();
+  }));
+  if(Object.keys(upd).length) Store.update(upd);
+}
+// The student page can only see class names and display names ("First" / "First L.") — never PINs or last names.
+let lastRosterJSON='';
+function publishRoster(){
+  const out={};
+  Object.entries(S.classes).forEach(([cid,c])=>{ out[cid]={name:c.name||'', students:displayNames(studentsOf(cid))}; });
+  const j=JSON.stringify(out); if(j===lastRosterJSON) return; lastRosterJSON=j;
+  Store.updatePub({roster: out});
+}
+// Designs are stored under the student's current PIN: designs/{cid}/{sid}/{pin}
+function designEntry(sid){
+  const byPin=S.designsRaw && S.designsRaw[sid]; if(!byPin) return null;
+  const pin=(S.classes[S.cid]?.students?.[sid]||{}).pin;
+  const entries=Object.entries(byPin).filter(([,v])=>v && v.d);
+  if(!entries.length) return null;
+  const cur=entries.find(([p])=>p===pin);
+  return cur ? cur[1] : entries.sort((a,b)=>(b[1].t||0)-(a[1].t||0))[0][1];
+}
+const designFor = sid => { const e=designEntry(sid); return e ? parseDesign(e.d) : null; };
+function saveDesignAsTeacher(cid, sid, d){
+  const pin=S.classes[cid].students[sid].pin;
+  return Store.updatePub({[`designs/${cid}/${sid}`]: {[pin]: {d:JSON.stringify(d), t:Store.ts()}}});
+}
+function changePin(cid, sid){
+  const pin=newPin(), e=designEntry(sid), upd={};
+  Store.update({[`classes/${cid}/students/${sid}/pin`]: pin}).then(()=>{
+    if(e) Store.updatePub({[`designs/${cid}/${sid}`]: {[pin]: e}});
+  });
+}
+function printPins(cid){
+  const c=S.classes[cid], studs=studentsOf(cid), names=displayNames(studs);
+  const area=$('#printArea');
+  area.innerHTML = `<div class="slips">${studs.map(s=>`<div class="slip"><div class="slip-t">Decorate Your Name · ${esc(c.name)}</div>
+    <div class="slip-n">${esc(names[s.id])}</div><div class="slip-p">PIN: <b>${esc(c.students[s.id].pin)}</b></div>
+    <div class="slip-h">Keep this secret! It's what lets you change your design.</div></div>`).join('')}</div>`;
+  document.body.classList.add('printing');
+  setTimeout(()=>{ window.print(); document.body.classList.remove('printing'); }, 50);
+}
+
+/* ----- Decoration editor (used by both the teacher app and the student page) ----- */
+let ED = null;
+function openEditor({name, design, onSave, onClose, fullPage}){
+  ED = { name, d: JSON.parse(JSON.stringify(design)), onSave, onClose, fullPage,
+         tab:'draw', color:DRAW_COLORS[0], brush:BRUSHES[1], sel:null, hist:[] };
+  const el=$('#editor'); el.classList.remove('hidden'); el.classList.toggle('fullpage', !!fullPage);
+  if(fullPage && el.parentElement!==$('#app')) $('#app').appendChild(el);   // student page: editor sits inside the page frame
+  el.innerHTML = `
+    <div class="ed-wrap">
+      <div class="ed-top">
+        <b>Decorate: ${esc(name)}</b><span class="spacer"></span>
+        <button class="btn" id="edUndo">↶ Undo</button>
+        <button class="btn" id="edPreview">▶ Preview</button>
+        <button class="btn red" id="edSave">Save</button>
+        ${onClose?'<button class="btn" id="edClose">Close</button>':''}
+      </div>
+      <div class="ed-stage"><svg id="edSvg" viewBox="0 0 1000 600" preserveAspectRatio="xMidYMid meet"></svg></div>
+      <div class="ed-tabs">${[['draw','✏️ Draw'],['stickers','😀 Stickers'],['color','🎨 Name color'],['anim','🎬 Animation']]
+        .map(([k,l])=>`<button class="ed-tab" data-t="${k}">${l}</button>`).join('')}</div>
+      <div class="ed-panel" id="edPanel"></div>
+      <div class="ed-msg" id="edMsg"></div>
+    </div>`;
+  el.querySelectorAll('.ed-tab').forEach(b=>b.onclick=()=>{ ED.tab=b.dataset.t; if(ED.tab!=='stickers') ED.sel=null; renderEdPanel(); renderEdStage(); });
+  $('#edUndo').onclick = () => { const h=ED.hist.pop(); if(h){ ED.d=h; ED.sel=null; renderEdStage(); renderEdPanel(); } };
+  $('#edPreview').onclick = () => playReveal(ED.name, ED.d, 4);
+  $('#edSave').onclick = async () => {
+    const str=JSON.stringify(ED.d);
+    if(str.length>55000){ edMsg('That\'s a LOT of drawing! Undo a few lines and try again.', true); return; }
+    edMsg('Saving…');
+    try{ await ED.onSave(ED.d); edMsg('Saved! 🎉'); }
+    catch(e){ edMsg('Could not save: '+(e && e.message || e), true); }
+  };
+  if(onClose) $('#edClose').onclick = closeEditor;
+  bindEdPointer();
+  renderEdPanel(); renderEdStage();
+}
+function closeEditor(){ const cb=ED && ED.onClose; ED=null; $('#editor').classList.add('hidden'); $('#editor').innerHTML=''; if(cb) cb(); }
+function edMsg(t, bad){ const m=$('#edMsg'); if(m){ m.textContent=t; m.style.color=bad?'var(--bad)':'var(--good)'; } }
+const edSnap = () => { ED.hist.push(JSON.parse(JSON.stringify(ED.d))); if(ED.hist.length>40) ED.hist.shift(); };
+function renderEdStage(){
+  if(!ED) return;
+  const svg=$('#edSvg'); if(!svg) return;
+  svg.innerHTML = `<rect width="1000" height="600" fill="#eef2ee"/>` + stageInner(ED.d, ED.name, {sel:ED.sel});
+  svg.style.cursor = ED.tab==='draw' ? 'crosshair' : 'default';
+}
+function renderEdPanel(){
+  document.querySelectorAll('.ed-tab').forEach(b=>b.classList.toggle('active', b.dataset.t===ED.tab));
+  const p=$('#edPanel'), d=ED.d;
+  if(ED.tab==='draw'){
+    p.innerHTML = `<div class="row">${DRAW_COLORS.map(c=>`<button class="sw ${c===ED.color?'on':''}" data-c="${c}" style="background:${c}"></button>`).join('')}</div>
+      <div class="row">${BRUSHES.map(w=>`<button class="brush ${w===ED.brush?'on':''}" data-w="${w}"><span style="width:${w}px;height:${w}px;background:${ED.color}"></span></button>`).join('')}
+      <span class="spacer"></span><button class="btn" id="edClearDraw">Clear drawing</button></div>
+      <div class="hint">Draw right on the picture above.</div>`;
+    p.querySelectorAll('.sw').forEach(b=>b.onclick=()=>{ ED.color=b.dataset.c; renderEdPanel(); });
+    p.querySelectorAll('.brush').forEach(b=>b.onclick=()=>{ ED.brush=+b.dataset.w; renderEdPanel(); });
+    $('#edClearDraw').onclick=()=>{ if(!d.dr.length) return; edSnap(); d.dr=[]; renderEdStage(); };
+  } else if(ED.tab==='stickers'){
+    const k = ED.sel!=null ? d.st[ED.sel] : null;
+    p.innerHTML = `<div class="stk-grid">${STICKERS.map(e=>`<button class="stk-btn">${e}</button>`).join('')}</div>
+      ${k ? `<div class="row stk-ctl"><b>Selected ${esc(k.e)}</b>
+          Size <input type="range" id="stkSize" min="40" max="240" value="${k.s||90}">
+          Turn <input type="range" id="stkRot" min="-60" max="60" value="${k.r||0}">
+          <button class="btn" id="stkDel">🗑 Remove</button></div>`
+        : `<div class="hint">Tap a sticker to add it, then drag it where you want. Tap a sticker in the picture to resize, turn or remove it.</div>`}`;
+    p.querySelectorAll('.stk-btn').forEach(b=>b.onclick=()=>{
+      if(d.st.length>=40){ edMsg('40 stickers is the limit!', true); return; }
+      edSnap(); d.st.push({e:b.textContent, x:Math.round(rand(380,620)), y:Math.round(rand(240,360)), s:90, r:0});
+      ED.sel=d.st.length-1; renderEdStage(); renderEdPanel();
+    });
+    if(k){
+      $('#stkSize').onpointerdown = $('#stkRot').onpointerdown = edSnap;
+      $('#stkSize').oninput = e => { k.s=+e.target.value; renderEdStage(); };
+      $('#stkRot').oninput = e => { k.r=+e.target.value; renderEdStage(); };
+      $('#stkDel').onclick = () => { edSnap(); d.st.splice(ED.sel,1); ED.sel=null; renderEdStage(); renderEdPanel(); };
+    }
+  } else if(ED.tab==='color'){
+    p.innerHTML = `<div class="row">${NAME_COLORS.map(c=>`<button class="sw big ${c===d.c?'on':''}" data-c="${c}" style="background:${c}"></button>`).join('')}</div>`;
+    p.querySelectorAll('.sw').forEach(b=>b.onclick=()=>{ edSnap(); d.c=b.dataset.c; renderEdStage(); renderEdPanel(); });
+  } else {
+    p.innerHTML = `<div class="row">${ANIMS.map(([k,l])=>`<button class="btn anim-btn ${(d.an||'confetti')===k?'on':''}" data-a="${k}">${l}</button>`).join('')}</div>
+      <div class="hint">Your drawing and stickers always animate in. Press ▶ Preview to see it full screen.</div>`;
+    p.querySelectorAll('.anim-btn').forEach(b=>b.onclick=()=>{ edSnap(); d.an=b.dataset.a; renderEdPanel(); playReveal(ED.name, d, 3); });
+  }
+}
+function bindEdPointer(){
+  const svg=$('#edSvg');
+  const pt = e => { const m=svg.getScreenCTM().inverse(); const q=new DOMPoint(e.clientX,e.clientY).matrixTransform(m); return [Math.round(Math.max(-50,Math.min(1050,q.x))), Math.round(Math.max(-50,Math.min(650,q.y)))]; };
+  let drawing=null, drag=null;
+  svg.addEventListener('pointerdown', e=>{
+    if(!ED) return; e.preventDefault(); svg.setPointerCapture(e.pointerId);
+    const [x,y]=pt(e);
+    if(ED.tab==='draw'){
+      edSnap();
+      const path=document.createElementNS(SVGNS,'path');
+      ['fill','none','stroke',ED.color,'stroke-width',ED.brush,'stroke-linecap','round','stroke-linejoin','round'].reduce((a,v,i,arr)=>{ if(i%2===0) path.setAttribute(v,arr[i+1]); return a; },0);
+      svg.appendChild(path);
+      drawing={pts:[[x,y]], path}; path.setAttribute('d', pathFromPts(`${x},${y}`));
+    } else {
+      const g=e.target.closest('g.stk');
+      if(g){
+        if(ED.tab!=='stickers'){ ED.tab='stickers'; }
+        ED.sel=+g.dataset.i; edSnap();
+        const k=ED.d.st[ED.sel]; drag={dx:x-k.x, dy:y-k.y};
+        renderEdStage(); renderEdPanel();
+      } else if(ED.sel!=null){ ED.sel=null; renderEdStage(); renderEdPanel(); }
+    }
+  });
+  svg.addEventListener('pointermove', e=>{
+    if(!ED) return;
+    if(drawing){
+      const [x,y]=pt(e), last=drawing.pts[drawing.pts.length-1];
+      if(Math.hypot(x-last[0],y-last[1])<4) return;
+      drawing.pts.push([x,y]); drawing.path.setAttribute('d', pathFromPts(drawing.pts.map(p=>p.join(',')).join(' ')));
+    } else if(drag && ED.sel!=null){
+      const [x,y]=pt(e), k=ED.d.st[ED.sel]; k.x=x-drag.dx; k.y=y-drag.dy;
+      const g=svg.querySelector(`g.stk[data-i="${ED.sel}"]`); if(g) g.setAttribute('transform', `translate(${k.x} ${k.y}) rotate(${k.r||0})`);
+    }
+  });
+  const end = () => {
+    if(drawing){ ED.d.dr.push({c:ED.color, w:ED.brush, p:drawing.pts.map(p=>p.join(',')).join(' ')}); drawing=null; renderEdStage(); }
+    drag=null;
+  };
+  svg.addEventListener('pointerup', end); svg.addEventListener('pointercancel', end);
+}
+
+/* ----- Student page (MODE = "student") ----- */
+const ST = { roster:{}, cid:null, sid:null, pin:null };
+function bootStudent(){
+  document.title='Decorate Your Name';
+  $('.logo').innerHTML='Decorate <span>Your Name</span>';
+  if(IS_DEMO || !TEACHER_UID){ $('#studentView').classList.remove('hidden'); $('#studentView').innerHTML='<div class="empty">This page needs the Firebase config and TEACHER_UID filled in at the top of the file.</div>'; return; }
+  firebase.initializeApp(FIREBASE_CONFIG);
+  firebase.auth().signInAnonymously().catch(e=>{ $('#studentView').innerHTML=`<div class="empty">Couldn't connect: ${esc(e.message)}</div>`; });
+  firebase.auth().onAuthStateChanged(u=>{
+    if(!u) return;
+    $('#studentView').classList.remove('hidden');
+    firebase.database().ref(`${PUB}/${TEACHER_UID}/roster`).on('value', s=>{ ST.roster=s.val()||{}; if(!ED) renderStudent(); });
+  });
+}
+function renderStudent(msg){
+  const v=$('#studentView'), ids=Object.keys(ST.roster).sort((a,b)=>(ST.roster[a].name||'').localeCompare(ST.roster[b].name||'',undefined,{numeric:true}));
+  const cls=ST.cid && ST.roster[ST.cid];
+  const names = cls ? Object.entries(cls.students||{}).sort((a,b)=>a[1].localeCompare(b[1])) : [];
+  v.innerHTML = `<div class="stu">
+    <h2>1. Pick your class</h2>
+    <div class="row">${ids.map(id=>`<button class="btn ${id===ST.cid?'red':''} stu-c" data-c="${id}">${esc(ST.roster[id].name)}</button>`).join('') || '<span class="note">No classes yet.</span>'}</div>
+    ${cls ? `<h2>2. Pick your name</h2><div class="row">${names.map(([sid,n])=>`<button class="btn ${sid===ST.sid?'dark':''} stu-n" data-s="${sid}">${esc(n)}</button>`).join('')}</div>` : ''}
+    ${ST.sid ? `<h2>3. Type your PIN</h2><div class="row"><input class="field" id="stuPin" inputmode="numeric" maxlength="4" placeholder="4 digits" style="width:120px;font-size:20px;letter-spacing:4px">
+      <button class="btn red" id="stuGo">Start decorating</button></div>` : ''}
+    <div class="err" id="stuErr">${msg?esc(msg):''}</div></div>`;
+  v.querySelectorAll('.stu-c').forEach(b=>b.onclick=()=>{ ST.cid=b.dataset.c; ST.sid=null; renderStudent(); });
+  v.querySelectorAll('.stu-n').forEach(b=>b.onclick=()=>{ ST.sid=b.dataset.s; renderStudent(); setTimeout(()=>$('#stuPin')&&$('#stuPin').focus(),0); });
+  if($('#stuGo')){ $('#stuGo').onclick=studentStart; $('#stuPin').onkeydown=e=>{ if(e.key==='Enter') studentStart(); }; }
+}
+async function studentStart(){
+  const pin=$('#stuPin').value.trim(); if(!/^\d{4}$/.test(pin)){ $('#stuErr').textContent='Your PIN is 4 numbers.'; return; }
+  const ref=firebase.database().ref(`${PUB}/${TEACHER_UID}/designs/${ST.cid}/${ST.sid}/${pin}`);
+  try{
+    await ref.child('v').set(firebase.database.ServerValue.TIMESTAMP);   // only works with the right PIN
+  }catch(e){ $('#stuErr').textContent='That PIN doesn\'t match. Check your PIN slip or ask your teacher.'; return; }
+  const snap=await ref.once('value'), val=snap.val()||{};
+  const name=ST.roster[ST.cid].students[ST.sid];
+  $('#studentView').classList.add('hidden');
+  openEditor({ name, fullPage:true, design: parseDesign(val.d) || defaultDesign(ST.sid),
+    onSave: d => ref.update({d:JSON.stringify(d), t:firebase.database.ServerValue.TIMESTAMP}),
+    onClose: () => { ST.sid=null; $('#studentView').classList.remove('hidden'); renderStudent(); } });
+}
+function hideReveal(){
+  const ov=$('#reveal'); if(ov.classList.contains('hidden')) return;
+  clearTimeout(revealTimer);
+  ov.classList.add('out');
+  clearTimeout(revealOutTimer);
+  revealOutTimer = setTimeout(()=>{ ov.className='hidden'; ov.innerHTML=''; }, 350);
+}
+$('#reveal').onclick = hideReveal;
+document.addEventListener('keydown', e => { if(e.key==='Escape') hideReveal(); });
+
+function scorePick(sid, correct){
+  award([sid], correct
+    ? {id:'_correct', e:'✅', l:'Correct answer', p:S.settings.correct}
+    : {id:'_incorrect', e:'❌', l:'Incorrect answer', p:S.settings.incorrect});
+  Store.update({[`picker/${S.cid}/scored`]: correct?'c':'i'});
+}
+
+/* ----- Report ----- */
+function rangeStart(){
+  const now=new Date(), d=new Date(now.getFullYear(),now.getMonth(),now.getDate());
+  switch(S.range){
+    case 'today': return d.getTime();
+    case 'week': { const day=(d.getDay()+6)%7; d.setDate(d.getDate()-day); return d.getTime(); }
+    case 'month': return new Date(now.getFullYear(),now.getMonth(),1).getTime();
+    case 'all': return 0;
+    default: return (curClass()||{}).periodStart||0;
+  }
+}
+function reportRows(){
+  const studs=activeStudents(), names=displayNames(studs), start=rangeStart();
+  const rows={}; studs.forEach(s=>rows[s.id]={id:s.id, name:names[s.id], full:`${s.l}, ${s.f}`, pts:0, plus:0, minus:0, cor:0, inc:0, ev:[]});
+  eventList().forEach(e=>{
+    const r=rows[e.s]; if(!r || (e.t||0)<start) return;
+    const p=Number(e.p)||0; r.pts+=p; if(p>0) r.plus+=p; if(p<0) r.minus+=p;
+    if(e.b==='_correct') r.cor++; if(e.b==='_incorrect') r.inc++;
+    r.ev.push(e);
+  });
+  return Object.values(rows).sort((a,b)=>b.pts-a.pts||a.name.localeCompare(b.name));
+}
+function renderReport(){
+  const el=$('#view-report');
+  if(!curClass()){ el.innerHTML=noClassMsg(); return; }
+  const rows=reportRows();
+  const acc = r => (r.cor+r.inc) ? Math.round(100*r.cor/(r.cor+r.inc))+'%' : '—';
+  el.innerHTML = `
+    <div class="bar">
+      <select class="field" id="rangeSel">
+        ${[['period','Current points period'],['today','Today'],['week','This week'],['month','This month'],['all','All time']]
+          .map(([v,l])=>`<option value="${v}" ${S.range===v?'selected':''}>${l}</option>`).join('')}
+      </select>
+      <span class="note">Click a student to see (and fix) their history.</span>
+      <span class="spacer"></span>
+      <button class="btn" id="csvBtn">⬇ CSV</button>
+    </div>
+    <div class="card" style="padding:6px 6px">
+      <table>
+        <thead><tr><th>Student</th><th class="num">Points</th><th class="num">Earned</th><th class="num">Lost</th><th class="num">Correct</th><th class="num">Incorrect</th><th class="num">Accuracy</th></tr></thead>
+        <tbody>${rows.map(r=>`
+          <tr class="srow" data-sid="${r.id}">
+            <td><b>${esc(r.name)}</b></td>
+            <td class="num"><b class="${r.pts>0?'pos-t':r.pts<0?'neg-t':''}">${r.pts}</b></td>
+            <td class="num pos-t">${r.plus?'+'+r.plus:'0'}</td><td class="num neg-t">${r.minus}</td>
+            <td class="num">${r.cor}</td><td class="num">${r.inc}</td><td class="num">${acc(r)}</td>
+          </tr>
+          ${S.reportOpen.has(r.id) ? `<tr class="detail"><td colspan="7">${
+            r.ev.length ? r.ev.sort((a,b)=>(b.t||0)-(a.t||0)).map(e=>`
+              <div class="log"><span class="when">${fmtWhen(e.t||Date.now())}</span><span>${esc(e.e)} ${esc(e.l)}</span>
+              <span class="p ${e.p>0?'pos-t':e.p<0?'neg-t':''}">${signed(Number(e.p)||0)}</span>
+              <button class="del" data-k="${e.k}" title="Delete this entry">🗑</button></div>`).join('')
+            : '<span class="note">Nothing in this date range.</span>'}</td></tr>` : ''}`).join('')}
+        </tbody>
+      </table>
+    </div>`;
+  $('#rangeSel').onchange = e => { S.range=e.target.value; renderReport(); };
+  $('#csvBtn').onclick = () => downloadCSV(rows);
+  el.querySelectorAll('tr.srow').forEach(tr => tr.onclick = () => {
+    const id=tr.dataset.sid; S.reportOpen.has(id)?S.reportOpen.delete(id):S.reportOpen.add(id); renderReport();
+  });
+  el.querySelectorAll('.del').forEach(b => b.onclick = ev => {
+    ev.stopPropagation();
+    if(confirm('Delete this entry?')) Store.update({[`events/${S.cid}/${b.dataset.k}`]: null});
+  });
+}
+function downloadCSV(rows){
+  const q = v => `"${String(v).replace(/"/g,'""')}"`;
+  const lines=[['Student','Points','Earned','Lost','Correct','Incorrect'].join(',')]
+    .concat(rows.map(r=>[q(r.full),r.pts,r.plus,r.minus,r.cor,r.inc].join(',')));
+  const blob=new Blob([lines.join('\n')],{type:'text/csv'});
+  const a=document.createElement('a'); a.href=URL.createObjectURL(blob);
+  a.download=`${(curClass().name||'class').replace(/[^\w -]/g,'')} points ${todayStr()}.csv`; a.click();
+}
+
+/* ----- Setup ----- */
+function maybeRenderSetup(){
+  if(S.view!=='setup') return;
+  const a=document.activeElement;
+  if(a && $('#view-setup').contains(a) && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) return; // don't wipe typing
+  renderSetup();
+}
+function parseRoster(text){
+  return text.split('\n').map(x=>x.trim()).filter(Boolean).map(line=>{
+    let f, l;
+    if(/[,\t]/.test(line)){            // "Last, First M" (or Last<tab>First)
+      const [a,...rest]=line.split(/[,\t]/); l=a.trim();
+      const parts=rest.join(' ').trim().split(/\s+/);
+      if(parts.length>1 && /^[A-Za-z]\.?$/.test(parts[parts.length-1])) parts.pop(); // drop middle initial
+      f=parts.join(' ');
+    } else {                           // "First Last"
+      const parts=line.split(/\s+/); l=parts.length>1?parts.pop():''; f=parts.join(' ');
+    }
+    return {f:f.trim(), l:l.trim()};
+  }).filter(s=>s.f);
+}
+function renderSetup(){
+  const el=$('#view-setup'), ids=sortedClassIds();
+  const rosterText = cid => Object.values(S.classes[cid].students||{}).filter(s=>s.active!==false)
+    .sort((a,b)=>a.l.localeCompare(b.l)||a.f.localeCompare(b.f)).map(s=>s.l?`${s.l}, ${s.f}`:s.f).join('\n');
+  el.innerHTML = `
+    <div class="card">
+      <h3>Classes</h3>
+      <div class="row"><input class="field" id="newClass" placeholder="e.g. Core 1"><button class="btn red" id="addClass">Add class</button></div>
+    </div>
+    ${ids.map(cid=>{ const c=S.classes[cid]; const n=Object.values(c.students||{}).filter(s=>s.active!==false).length; return `
+      <div class="card" data-cid="${cid}">
+        <div class="row">
+          <input class="field cname" value="${esc(c.name)}" style="font-weight:700">
+          <button class="btn rename">Rename</button>
+          <span class="note">${n} students · ${c.periodStart ? 'points period started '+fmtDate(c.periodStart) : 'points never reset'}</span>
+          <span class="spacer"></span>
+          <button class="btn newperiod">Start new points period</button>
+          <button class="btn delclass" style="color:var(--bad)">Delete</button>
+        </div>
+        <div class="hint">One student per line. "Last, First" (your Infinite Campus/CSV order, middle initials are dropped) or "First Last" both work.
+          Removing a name hides that student but keeps their history; adding them back restores it.</div>
+        <textarea class="field roster">${esc(rosterText(cid))}</textarea>
+        <div class="row" style="margin-top:8px"><button class="btn dark saveroster">Save roster</button></div>
+        ${canSpeak ? `<details class="pron" style="margin-top:10px"><summary>🔊 Name pronunciations</summary>
+          <div class="hint">Only fill in names the voice gets wrong. Type it how it sounds (e.g. "juh MEER"), then press 🔊 to test.
+            These spellings are only ever shown here in Setup; students only see the real name.</div>
+          ${Object.entries(c.students||{}).filter(([,s])=>s.active!==false)
+            .sort((a,b)=>a[1].f.localeCompare(b[1].f)||a[1].l.localeCompare(b[1].l)).map(([sid,s])=>`
+            <div class="row" data-sid="${sid}">
+              <span style="width:180px;font-weight:600">${esc(s.f)} ${esc(s.l)}</span>
+              <input class="field say" value="${esc(s.say||'')}" placeholder="sounds like… (optional)" style="flex:1;min-width:140px">
+              <button class="btn testsay" title="Test">🔊</button>
+            </div>`).join('')}
+          <div class="row"><button class="btn dark savesay">Save pronunciations</button></div>
+        </details>` : ''}
+      </div>`; }).join('')}
+    ${canSpeak ? `<div class="card">
+      <h3>Speech</h3>
+      <div class="row">Voice:
+        <select class="field" id="voiceSel" style="max-width:320px">
+          <option value="">Automatic (best on this device)</option>
+          ${voices.map(v=>`<option value="${esc(v.name)}" ${v.name===S.settings.voice?'selected':''}>${isGoodVoice(v)?'★ ':''}${esc(v.name)}</option>`).join('')}
+        </select>
+        Speed: <input type="range" id="rateSel" min="0.6" max="1.4" step="0.1" value="${Number(S.settings.rate)||1}">
+        <button class="btn" id="testVoice">🔊 Test</button>
+      </div>
+      <div class="row">
+        <label><input type="checkbox" id="spkPick" ${speechOn()?'checked':''}> Say the name when the picker lands</label>
+      </div>
+      <div class="row">
+        <label><input type="checkbox" id="spkAward" ${S.settings.speakAwards?'checked':''}> Also say board points out loud ("Chloe, plus 1, Participating")</label>
+      </div>
+      <div class="row"><button class="btn dark" id="saveSpeech">Save speech settings</button></div>
+      <div class="hint">★ = natural-sounding voice. The best ones are Microsoft's "Natural" voices, which show up when this page is opened in Edge
+        (they need internet, and the text being spoken is sent to Microsoft to make the audio).
+        Voices come from the device, so if your saved voice isn't on a computer, "Automatic" picks the best one that is.</div>
+    </div>` : ''}
+    <div class="card">
+      <h3>Behaviors</h3>
+      <div class="hint">Positive numbers show under "Positive," negative numbers under "Needs work." Changing these never changes points already given.</div>
+      <div id="behRows">${sortedBehaviors().map(behRow).join('')}</div>
+      <div class="row"><button class="btn" id="addBeh">+ Add behavior</button><span class="spacer"></span><button class="btn dark" id="saveBeh">Save behaviors</button></div>
+    </div>
+    <div class="card">
+      <h3>Picker</h3>
+      <div class="row">Correct answer: <input class="field" type="number" id="setCor" value="${S.settings.correct}" style="width:70px">
+        Incorrect answer: <input class="field" type="number" id="setInc" value="${S.settings.incorrect}" style="width:70px"></div>
+      <div class="row"><label><input type="checkbox" id="setReveal" ${S.settings.reveal!==false?'checked':''}> Full-screen name reveal</label>
+        for <input class="field" type="number" id="setRevealSecs" min="1" max="15" value="${S.settings.revealSecs||4}" style="width:60px"> seconds
+        <button class="btn" id="testReveal">Preview</button></div>
+      <div class="row"><button class="btn dark" id="saveScore">Save</button></div>
+      <div class="hint">Incorrect answers are still logged at 0 points, so the Report can show each student's accuracy.
+        Click anywhere on the reveal to close it early.</div>
+    </div>
+    ${decorCard()}
+    ${IS_DEMO?'':`<div class="card"><details><summary>Firebase rules for this tool</summary>
+      <div class="hint">Add both of these inside "rules" next to your other nodes. Teachers only see their own data.
+        Students can only save a design to a name when they give that student's PIN; the PINs themselves are never readable by students.
+        The student page uses anonymous sign-in, same as Indoor Recess.</div>
+      <pre>${esc(RULES_TEXT)}</pre></details></div>`}`;
+
+  bindDecorCard();
+  $('#addClass').onclick = () => {
+    const name=$('#newClass').value.trim(); if(!name) return;
+    const cid=Store.key();
+    Store.update({[`classes/${cid}`]:{name, periodStart:Store.ts()}}).then(()=>{ chooseClass(cid,true); renderSetup(); });
+  };
+  el.querySelectorAll('.card[data-cid]').forEach(card=>{
+    const cid=card.dataset.cid;
+    card.querySelector('.rename').onclick = () => { const v=card.querySelector('.cname').value.trim(); if(v) Store.update({[`classes/${cid}/name`]:v}).then(()=>{renderSetup(); toast('Renamed');}); };
+    card.querySelector('.newperiod').onclick = () => {
+      if(confirm(`Start a new points period for ${S.classes[cid].name}? The board resets to 0. All history stays in the Report (choose "All time").`))
+        Store.update({[`classes/${cid}/periodStart`]:Store.ts()}).then(()=>{renderSetup(); toast('New points period started');});
+    };
+    card.querySelector('.delclass').onclick = () => {
+      const nm=S.classes[cid].name;
+      if(prompt(`This permanently deletes ${nm} and ALL of its points history.\nType DELETE to confirm.`)==='DELETE'){
+        if(S.cid===cid) chooseClass(null);
+        Store.update({[`classes/${cid}`]:null,[`events/${cid}`]:null,[`picker/${cid}`]:null}).then(()=>{renderSetup(); toast('Class deleted');});
+      }
+    };
+    card.querySelector('.saveroster').onclick = () => {
+      const parsed=parseRoster(card.querySelector('.roster').value);
+      const existing=S.classes[cid].students||{}, byName={}, upd={}, seen=new Set();
+      Object.entries(existing).forEach(([id,s])=>byName[(s.f+'|'+s.l).toLowerCase()]=id);
+      parsed.forEach(s=>{
+        const key=(s.f+'|'+s.l).toLowerCase();
+        if(seen.has(key)) return; seen.add(key);
+        const id=byName[key];
+        if(id){ upd[`classes/${cid}/students/${id}/active`]=true; }
+        else upd[`classes/${cid}/students/${Store.key()}`]={f:s.f,l:s.l,active:true};
+      });
+      Object.entries(existing).forEach(([id,s])=>{ if(!seen.has((s.f+'|'+s.l).toLowerCase())) upd[`classes/${cid}/students/${id}/active`]=false; });
+      Store.update(upd).then(()=>{ renderSetup(); toast(`Roster saved: ${seen.size} students`); });
+    };
+  });
+  el.querySelectorAll('.card[data-cid]').forEach(card=>{
+    const cid=card.dataset.cid, pron=card.querySelector('.pron'); if(!pron) return;
+    pron.querySelectorAll('.testsay').forEach(b=>b.onclick=()=>{
+      const row=b.closest('.row'), s=S.classes[cid].students[row.dataset.sid];
+      speak(row.querySelector('.say').value.trim() || s.f);
+    });
+    pron.querySelector('.savesay').onclick = () => {
+      const upd={};
+      pron.querySelectorAll('.row[data-sid]').forEach(r=>upd[`classes/${cid}/students/${r.dataset.sid}/say`]=r.querySelector('.say').value.trim()||null);
+      Store.update(upd).then(()=>toast('Pronunciations saved'));
+    };
+  });
+  if($('#saveSpeech')){
+    const cur = () => ({voice:$('#voiceSel').value||null, rate:Number($('#rateSel').value)});
+    $('#testVoice').onclick = () => { const keep={...S.settings}; Object.assign(S.settings,cur()); speak('Ready? Let\'s see who it is.'); S.settings=keep; };
+    $('#saveSpeech').onclick = () => {
+      const v=cur();
+      Store.update({'settings/voice':v.voice,'settings/rate':v.rate,'settings/speak':$('#spkPick').checked,'settings/speakAwards':$('#spkAward').checked})
+        .then(()=>toast('Speech settings saved'));
+    };
+  }
+  $('#addBeh').onclick = () => $('#behRows').insertAdjacentHTML('beforeend', behRow({id:'', e:'⭐', l:'', p:1}));
+  $('#behRows').onclick = e => { if(e.target.classList.contains('rmbeh')) e.target.closest('.beh-row').remove(); };
+  $('#saveBeh').onclick = () => {
+    const out={}; let o=1;
+    document.querySelectorAll('#behRows .beh-row').forEach(r=>{
+      const l=r.querySelector('.lbl').value.trim(), p=parseInt(r.querySelector('.pts').value,10);
+      if(!l || isNaN(p)) return;
+      out[r.dataset.id||Store.key()]={e:r.querySelector('.em').value.trim()||'⭐', l, p, o:o++};
+    });
+    Store.update({behaviors:out}).then(()=>{ renderSetup(); toast('Behaviors saved'); });
+  };
+  $('#saveScore').onclick = () => Store.update({
+    'settings/correct':parseInt($('#setCor').value,10)||0, 'settings/incorrect':parseInt($('#setInc').value,10)||0,
+    'settings/reveal':$('#setReveal').checked, 'settings/revealSecs':Math.min(15,Math.max(1,parseInt($('#setRevealSecs').value,10)||4))
+  }).then(()=>toast('Picker settings saved'));
+  $('#testReveal').onclick = () => { const s=activeStudents(); if(s.length) showReveal(s[Math.floor(Math.random()*s.length)].id, parseInt($('#setRevealSecs').value,10)||4); };
+}
+const RULES_TEXT = `"${ROOT}": {
+  "$uid": {
+    ".read":  "auth != null && auth.uid === $uid",
+    ".write": "auth != null && auth.uid === $uid"
+  }
+},
+"${PUB}": {
+  "$tuid": {
+    "roster": {
+      ".read":  "auth != null",
+      ".write": "auth != null && auth.uid === $tuid"
+    },
+    "designs": {
+      ".read":  "auth != null && auth.uid === $tuid",
+      ".write": "auth != null && auth.uid === $tuid",
+      "$cid": { "$sid": { "$pin": {
+        ".read":  "auth != null",
+        ".write": "auth != null && newData.exists() && $pin === root.child('${ROOT}').child($tuid).child('classes').child($cid).child('students').child($sid).child('pin').val()",
+        ".validate": "!newData.child('d').exists() || (newData.child('d').isString() && newData.child('d').val().length < 60000)"
+      } } }
+    }
+  }
+}`;
+
+/* ----- Setup: Name decorations card ----- */
+function decorCard(){
+  const cls=curClass();
+  if(!cls) return '';
+  const studs=activeStudents(), names=displayNames(studs);
+  return `<div class="card" id="decorCard">
+    <h3>🎨 Name decorations: ${esc(cls.name)}</h3>
+    <div class="hint">Decorated names show on the full-screen picker reveal. Students decorate on their Chromebooks using their PIN, or you can make or fix any design here.
+      Switch classes with the menu at the top.</div>
+    <div class="row">
+      <button class="btn" id="togglePins">${S.showPins?'🙈 Hide PINs':'👁 Show PINs'}</button>
+      <button class="btn" id="printPins">🖨 Print PIN slips</button>
+      <span class="spacer"></span>
+      <details><summary>Set up the student page</summary>
+        <div class="hint" style="max-width:520px">Make a copy of this file and change two lines near the top:<br>
+          <code>const MODE = "student";</code><br>
+          <code>const TEACHER_UID = "${esc(S.uid||'(sign in to see your ID)')}";</code><br>
+          Then paste that copy into a Google Sites embed (or put it on GitHub Pages) for students.
+          Also turn on Anonymous sign-in in Firebase Authentication if it isn't already.</div>
+      </details>
+    </div>
+    <div class="thumbs">${studs.map(s=>{
+      const d=designFor(s.id), pin=(cls.students[s.id]||{}).pin||'';
+      return `<div class="thumb-card" data-sid="${s.id}">
+        <svg viewBox="0 0 1000 600"><rect width="1000" height="600" fill="#eef2ee"/>${stageInner(d||defaultDesign(s.id), names[s.id])}</svg>
+        <div class="tc-row"><b>${esc(names[s.id])}</b>${S.showPins?`<span class="pin">${esc(pin)}</span>`:''}</div>
+        <div class="tc-row"><span style="flex:1"></span>
+          <button class="btn tc-edit">✏️ ${d?'Edit':'Make'}</button>
+          ${d?'<button class="btn tc-clear" title="Remove design">🗑</button>':''}
+          ${S.showPins?'<button class="btn tc-pin" title="Give a new PIN">🔁 PIN</button>':''}</div>
+      </div>`; }).join('')}</div>
+  </div>`;
+}
+function bindDecorCard(){
+  if(!$('#decorCard')) return;
+  const cid=S.cid, names=displayNames(activeStudents());
+  $('#togglePins').onclick = () => { S.showPins=!S.showPins; renderSetup(); };
+  $('#printPins').onclick = () => printPins(cid);
+  document.querySelectorAll('#decorCard .thumb-card').forEach(card=>{
+    const sid=card.dataset.sid;
+    card.querySelector('.tc-edit').onclick = () => openEditor({
+      name:names[sid], design:designFor(sid)||defaultDesign(sid),
+      onSave: d => saveDesignAsTeacher(cid, sid, d),
+      onClose: () => renderSetup() });
+    const clr=card.querySelector('.tc-clear');
+    if(clr) clr.onclick = () => { if(confirm(`Remove ${names[sid]}'s design?`)) Store.updatePub({[`designs/${cid}/${sid}`]:null}); };
+    const pb=card.querySelector('.tc-pin');
+    if(pb) pb.onclick = () => { if(confirm(`Give ${names[sid]} a new PIN? Their old PIN will stop working; their design stays.`)) changePin(cid, sid); };
+  });
+}
+
+function behRow(b){
+  return `<div class="row beh-row" data-id="${b.id}">
+    <input class="field em" value="${esc(b.e)}" maxlength="4" title="Emoji">
+    <input class="field lbl" value="${esc(b.l)}" placeholder="Behavior name">
+    <input class="field pts" type="number" value="${b.p}" title="Points">
+    <button class="btn rmbeh" title="Remove">✕</button></div>`;
+}
+
+boot();
+</script>
+</body>
+</html>
