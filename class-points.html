@@ -131,6 +131,7 @@
   @keyframes rvSpin { 0%{rotate:-12deg; translate:0 0} 100%{rotate:12deg; translate:0 -10px} }
   @keyframes rvBar { 0%{width:100%} 100%{width:0} }
   #reveal.out { animation:rvOut .35s ease both; }
+  #reveal .rv-hint { position:absolute; bottom:10px; left:0; right:0; text-align:center; color:#888; font-weight:700; font-size:13px; }
   #reveal .rv-stage { position:absolute; left:2vw; right:2vw; top:4vh; bottom:4vh; width:96vw; height:92vh; overflow:visible; filter:drop-shadow(0 8px 10px rgba(0,0,0,.15)); }
   .stage-name { font-family:'Fredoka','Montserrat',sans-serif; font-weight:700; paint-order:stroke; stroke-linejoin:round; }
   .anim .nm { transform-box:fill-box; transform-origin:center; animation:rvPop .7s cubic-bezier(.2,1.6,.4,1) both; }
@@ -218,6 +219,7 @@
       <button class="tab" data-view="report">Report</button>
       <button class="tab" data-view="setup">Setup</button>
     </nav>
+    <button class="signout hidden" id="popBtn" title="Open a small window that floats on top of everything">⧉ Pop out</button>
     <button class="signout hidden" id="signoutBtn">Sign out</button>
   </header>
   <div class="demo-banner hidden" id="demoBanner">Demo mode: nothing is saved. Paste your Firebase config at the top of the file to go live.</div>
@@ -246,7 +248,7 @@
 <div id="reveal" class="hidden"></div>
 <div id="editor" class="hidden"></div>
 <div id="printArea"></div>
-<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<svg id="cpDefs" width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
   <filter id="cpChalk" filterUnits="userSpaceOnUse" x="0" y="0" width="1000" height="600">
     <feTurbulence type="fractalNoise" baseFrequency="1.1" numOctaves="1" seed="3" result="n"/>
     <feColorMatrix in="n" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -1.7 1.55" result="m"/>
@@ -364,6 +366,8 @@ function start(uid){
   $('#classSel').classList.remove('hidden');
   $('#tabs').classList.remove('hidden');
   if(!IS_DEMO) $('#signoutBtn').classList.remove('hidden');
+  $('#popBtn').classList.remove('hidden'); $('#popBtn').onclick = openMini;
+  if(location.hash==='#popout' && window.self===window.top) showPopPrompt();
   if(IS_DEMO) seedDemo();
 
   Store.listen('classes', v => { S.classes=v||{}; S.loaded.classes=true; ensurePins(); publishRoster(); ensureClass(); render(); maybeRenderSetup(); });
@@ -399,7 +403,7 @@ function chooseClass(cid, remember){
   if(cid){
     unsubClass.push(Store.listenPub(`designs/${cid}`, v => { S.designsRaw=v||{}; maybeRenderSetup(); }));
     unsubClass.push(Store.listen(`events/${cid}`, v => { S.events=v||{}; render(); }));
-    unsubClass.push(Store.listen(`picker/${cid}`, v => { S.picker=v||{}; if(S.view==='picker') renderPicker(); }));
+    unsubClass.push(Store.listen(`picker/${cid}`, v => { S.picker=v||{}; if(S.view==='picker') renderPicker(); renderMini(); }));
     if(remember) Store.update({'settings/lastClass': cid});
   }
   render();
@@ -520,6 +524,7 @@ function award(sids, beh){
   const names=displayNames(activeStudents());
   const who = sids.length===1 ? names[sids[0]] : `${sids.length} students`;
   toast(`${beh.e||''} ${esc(who)}: ${signed(Number(beh.p)||0)} (${esc(beh.l)})`, true);
+  S.lastMsg = `${beh.e||''} ${esc(who)}: ${signed(Number(beh.p)||0)}`;
   const pts = Number(beh.p)||0;
   let played = false;
   if(sfxOn()){
@@ -542,7 +547,7 @@ function award(sids, beh){
 function undoLast(){
   const u=S.undo.pop(); if(!u) return;
   const upd={}; u.keys.forEach(k=>upd[`events/${u.cid}/${k}`]=null);
-  Store.update(upd); toast('Undone');
+  Store.update(upd); toast('Undone'); S.lastMsg='↶ Undone'; renderMini();
 }
 let toastTimer;
 function toast(html, withUndo){
@@ -564,7 +569,7 @@ document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>setView(b.dataset.vie
 $('#classSel').onchange = e => chooseClass(e.target.value, true);
 
 function render(){
-  renderHeader();
+  renderHeader(); renderMini();
   if(S.view==='board') renderBoard();
   else if(S.view==='picker') renderPicker();
   else if(S.view==='report') renderReport();
@@ -676,7 +681,7 @@ function renderPicker(){
       <div class="count">${calledCount} of ${eligible.length} called</div>
       <div class="chips">${calledList.map(id=>`<span class="chip">${esc(names[id])}</span>`).join('')}</div>
     </div>`;
-  $('#pickBtn').onclick = doPick;
+  $('#pickBtn').onclick = () => doPick('main');
   if($('#spkBtn')) $('#spkBtn').onclick = () => { const on=!speechOn(); S.settings.speak=on; Store.update({'settings/speak':on}); if(!on) speechSynthesis.cancel(); renderPicker(); };
   if($('#sayAgain')) $('#sayAgain').onclick = () => speak(spokenName(cur));
   $('#resetBtn').onclick = () => Store.update({[`picker/${S.cid}/called`]:null, [`picker/${S.cid}/current`]:null, [`picker/${S.cid}/scored`]:null});
@@ -688,26 +693,32 @@ function renderPicker(){
       [`picker/${S.cid}/current`]: null, [`picker/${S.cid}/scored`]: null });
   }
 }
-function doPick(){
+function doPick(from){
   if(S.rolling) return;
   const {names,pool} = pickerData();
-  if(!pool.length){ toast("Everyone's been called. Hit Reset to start a new round."); return; }
+  if(!pool.length){ toast("Everyone's been called. Hit Reset to start a new round."); miniMsg("Everyone's been called. Tap Reset for a new round."); return; }
   const arr=new Uint32Array(1); crypto.getRandomValues(arr);
   const winner=pool[arr[0]%pool.length];
   const cid=S.cid, finish = () => {
     S.rolling=false;
-    if(S.settings.reveal!==false) showReveal(winner.id);
+    if(S.settings.reveal!==false){
+      if(from==='mini' && PIP){ const mode=S.settings.miniReveal||'mini'; if(mode!=='off') miniReveal(winner.id, mode==='grow'); }
+      else showReveal(winner.id);
+    }
     if(speechOn()) speak(spokenName(winner.id));
     Store.update({[`picker/${cid}/current`]:winner.id, [`picker/${cid}/called/${winner.id}`]:Date.now(), [`picker/${cid}/scored`]:null});
   };
   if(pool.length===1){ finish(); return; }
   S.rolling=true;
-  const big=$('#bigName'); big.classList.add('rolling');
+  // spin the name in whichever windows are showing a picker
+  const bigs=[document.getElementById('bigName'), PIP && PIP.doc.getElementById('mBigName')].filter(Boolean);
+  bigs.forEach(b=>b.classList.add('rolling'));
   document.querySelectorAll('.score-row,.scored').forEach(x=>x.remove());
+  if(PIP) PIP.doc.querySelectorAll('.m-score').forEach(x=>x.remove());
   let i=0, steps=14;
   (function spin(){
-    if(i++ < steps){ big.textContent = names[pool[Math.floor(Math.random()*pool.length)].id]; setTimeout(spin, 40+i*8); }
-    else { big.classList.remove('rolling'); finish(); }
+    if(i++ < steps){ const n=names[pool[Math.floor(Math.random()*pool.length)].id]; bigs.forEach(b=>b.textContent=n); setTimeout(spin, 40+i*8); }
+    else { bigs.forEach(b=>b.classList.remove('rolling')); finish(); }
   })();
 }
 /* ----- Full-screen reveal ----- */
@@ -916,13 +927,14 @@ function stageInner(d, name, o={}){
 }
 
 /* ----- Full-screen reveal ----- */
-let revealTimer, revealOutTimer;
-function showReveal(sid, secs){
+function showReveal(sid, secs, doc, stay){
   const name = displayNames(activeStudents())[sid]; if(!name) return;
-  playReveal(name, designFor(sid) || undecoratedDesign(sid), secs);
+  playReveal(name, designFor(sid) || undecoratedDesign(sid), secs, doc, stay);
 }
-function playReveal(name, d, secs){
-  clearTimeout(revealOutTimer);
+// doc = which window to show it in (main page by default, or the floating window). stay = wait for a click to close.
+function playReveal(name, d, secs, doc=document, stay=false){
+  const ov=doc.getElementById('reveal'); if(!ov) return;
+  clearTimeout(ov._outT); clearTimeout(ov._t);
   secs = secs || S.settings.revealSecs || 4;
   const an = d.an || 'confetti';
   let decor = '';
@@ -933,13 +945,11 @@ function playReveal(name, d, secs){
   } else if(an==='sparkle'){
     for(let i=0;i<26;i++) decor += `<div class="sparkle" style="left:${rand(2,96)}vw;top:${rand(3,92)}vh;font-size:${rand(18,46).toFixed(0)}px;color:${pickColor()};animation-delay:${rand(0,1.6).toFixed(2)}s">✦</div>`;
   }
-  const ov=$('#reveal');
   ov.className='';
   ov.innerHTML = decor + `
     <svg class="rv-stage anim an-${an}" viewBox="0 0 1000 600" preserveAspectRatio="xMidYMid meet">${stageInner(d, name, {anim:true})}</svg>
-    <div class="bar" style="animation-duration:${secs}s"></div>`;
-  clearTimeout(revealTimer);
-  revealTimer = setTimeout(hideReveal, secs*1000);
+    ${stay ? '<div class="rv-hint">Click to close</div>' : `<div class="bar" style="animation-duration:${secs}s"></div>`}`;
+  if(!stay) ov._t = setTimeout(()=>hideReveal(doc), secs*1000);
 }
 
 /* ----- PINs + shared roster (teacher app) ----- */
@@ -1158,6 +1168,176 @@ function bindEdPointer(){
   svg.addEventListener('pointerup', end); svg.addEventListener('pointercancel', end);
 }
 
+
+/* ================= FLOATING MINI WINDOW =================
+   Uses the browser's Document Picture-in-Picture feature (Chrome/Edge 116+): a small window that stays on
+   top of everything. It's driven by this page, so this tab has to stay open (it can be in the background). */
+let PIP = null;   // { win, doc, tab, sel, msg, prevSize }
+const canPip = 'documentPictureInPicture' in window;
+const MINI_CSS = `
+  html,body { margin:0; height:100%; background:#fff; font-family:'Montserrat',sans-serif; overflow:hidden; }
+  #mini { display:flex; flex-direction:column; height:100vh; }
+  .mh { display:flex; gap:4px; align-items:center; background:#111; padding:6px; flex-shrink:0; }
+  .mh select { background:#222; color:#fff; border:1px solid #444; border-radius:6px; padding:4px; font-weight:700; font-size:12px; max-width:110px; font-family:inherit; }
+  .mt { border:none; background:transparent; color:#bbb; font-weight:700; padding:5px 8px; border-radius:6px; font-size:12px; cursor:pointer; font-family:inherit; }
+  .mt.on { background:#ce1f07; color:#fff; }
+  .mb { flex:1; overflow:auto; padding:8px; position:relative; }
+  .mfoot { flex-shrink:0; border-top:1px solid #eee; padding:5px 8px; font-size:12px; font-weight:600; display:flex; align-items:center; gap:6px; min-height:30px; color:#444; }
+  .mfoot .sp { flex:1; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+  .mfoot button { border:1px solid #ddd; background:#fff; border-radius:6px; font-size:11px; font-weight:700; padding:3px 8px; cursor:pointer; font-family:inherit; }
+  .m-name { font-weight:900; text-align:center; font-size:min(15vw,60px); line-height:1.1; margin:10px 0 12px; min-height:1.1em; word-break:break-word; }
+  .m-name.rolling { color:#999; }
+  .m-row { display:flex; gap:6px; justify-content:center; margin:6px 0; flex-wrap:wrap; }
+  .m-pick { background:#4cbb5f; color:#fff; border:none; border-radius:12px; padding:10px 24px; font-size:18px; font-weight:800; cursor:pointer; font-family:inherit; }
+  .m-btn { border:2px solid #ddd; background:#fff; border-radius:10px; padding:7px 12px; font-size:14px; font-weight:700; cursor:pointer; font-family:inherit; }
+  .m-btn.good { border-color:#3d9a6a; color:#1f6b45; } .m-btn.bad { border-color:#d45454; color:#a12f2f; }
+  .m-note { text-align:center; color:#777; font-size:12px; font-weight:600; margin-top:8px; }
+  .m-note a { color:#555; }
+  .m-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(82px,1fr)); gap:5px; }
+  .m-chip { border:none; border-radius:10px; padding:7px 4px; font-weight:700; font-size:13px; cursor:pointer; display:flex; flex-direction:column; align-items:center; gap:2px; font-family:inherit; color:#222; }
+  .m-chip b { background:#fff; border-radius:10px; min-width:26px; padding:0 5px; font-size:12px; }
+  .m-chip b.pos { color:#1f6b45; } .m-chip b.neg { color:#a12f2f; }
+  .m-chip.all { background:#111; color:#fff; }
+  .m-panel { position:absolute; inset:0; background:#fff; padding:8px; overflow:auto; }
+  .m-who { font-weight:900; font-size:18px; margin-bottom:6px; display:flex; align-items:center; }
+  .m-who button { margin-left:auto; }
+  .m-bgrid { display:grid; grid-template-columns:1fr 1fr; gap:5px; }
+  .m-b { display:flex; align-items:center; gap:5px; border:2px solid; background:#fff; border-radius:10px; padding:6px; font-size:12px; font-weight:600; text-align:left; cursor:pointer; font-family:inherit; }
+  .m-b.pos { border-color:#bfe3cf; } .m-b.neg { border-color:#f0c4c4; }
+  .m-b .e { font-size:17px; } .m-b .p { margin-left:auto; font-weight:800; }
+  .m-b.pos .p { color:#3d9a6a; } .m-b.neg .p { color:#d45454; }
+  .m-empty { text-align:center; color:#888; padding:30px 10px; font-weight:600; }
+`;
+async function openMini(){
+  // Inside a Google Sites embed the floating window isn't allowed, so hand off to the app's direct link.
+  if(window.self !== window.top){
+    const url=(S.settings.directUrl||'').trim();
+    if(url) window.open(url.split('#')[0]+'#popout', '_blank');
+    else { setView('setup'); toast('First add this app\'s direct link in Setup → Floating mini window.'); setTimeout(()=>{ const c=$('#miniCard'); if(c) c.scrollIntoView({behavior:'smooth'}); },150); }
+    return;
+  }
+  if(!canPip){ toast('The floating window needs Chrome or Edge (version 116 or newer).'); return; }
+  if(PIP){ try{ PIP.win.focus(); }catch(e){} return; }
+  let win;
+  try{ win = await documentPictureInPicture.requestWindow({width:360, height:520}); }
+  catch(e){ toast('Couldn\'t open the floating window: '+(e.message||e)); return; }
+  const doc = win.document;
+  doc.title = 'Class Points';
+  document.querySelectorAll('link[rel=stylesheet], style').forEach(n=>doc.head.appendChild(n.cloneNode(true)));
+  const st = doc.createElement('style'); st.textContent = MINI_CSS; doc.head.appendChild(st);
+  doc.body.innerHTML = `<div id="mini"></div><div id="reveal" class="hidden"></div>`;
+  doc.body.appendChild($('#cpDefs').cloneNode(true));
+  doc.getElementById('reveal').onclick = () => hideReveal(doc);
+  doc.addEventListener('keydown', e => { if(e.key==='Escape') hideReveal(doc); });
+  PIP = { win, doc, tab: S.miniTab || 'picker', sel:null, msg:'' };
+  win.addEventListener('pagehide', () => { PIP = null; });
+  const pr=$('#popPrompt'); if(pr) pr.remove();
+  renderMini();
+}
+function miniMsg(t){ if(!PIP) return; PIP.msg=t; renderMini(); }
+function miniReveal(sid, grow){
+  if(grow){
+    try{ PIP.prevSize=[PIP.win.outerWidth, PIP.win.outerHeight];
+         PIP.win.resizeTo(Math.min(screen.availWidth*0.85,1150), Math.min(screen.availHeight*0.8,700)); }catch(e){ PIP.prevSize=null; }
+  }
+  // When it's grown big, the reveal waits for a click (the browser only lets the window shrink back after a click).
+  showReveal(sid, null, PIP.doc, grow);
+}
+function miniAfterReveal(){
+  if(PIP && PIP.prevSize){ try{ PIP.win.resizeTo(PIP.prevSize[0], PIP.prevSize[1]); }catch(e){} PIP.prevSize=null; }
+}
+function renderMini(){
+  if(!PIP || S.rolling) return;
+  const doc=PIP.doc, root=doc.getElementById('mini'); if(!root) return;
+  const cls=curClass(), ids=sortedClassIds();
+  let body;
+  if(!cls) body='<div class="m-empty">Add a class in Setup first.</div>';
+  else if(PIP.tab==='picker') body=miniPickerHTML();
+  else body=miniBoardHTML();
+  const msg = PIP.msg || S.lastMsg || '';
+  root.innerHTML = `
+    <div class="mh">
+      <select id="mClass">${ids.map(id=>`<option value="${id}" ${id===S.cid?'selected':''}>${esc(S.classes[id].name)}</option>`).join('')}</select>
+      <button class="mt ${PIP.tab==='picker'?'on':''}" data-t="picker">🎯 Pick</button>
+      <button class="mt ${PIP.tab==='board'?'on':''}" data-t="board">⭐ Points</button>
+    </div>
+    <div class="mb">${body}</div>
+    <div class="mfoot"><span class="sp">${msg}</span>${S.undo.length?'<button id="mUndo">↶ Undo</button>':''}</div>`;
+  PIP.msg='';
+  const q = sel => doc.querySelector(sel);
+  q('#mClass').onchange = e => { PIP.sel=null; chooseClass(e.target.value, true); };
+  doc.querySelectorAll('.mt').forEach(b=>b.onclick=()=>{ PIP.tab=S.miniTab=b.dataset.t; PIP.sel=null; renderMini(); });
+  if(q('#mUndo')) q('#mUndo').onclick = undoLast;
+  if(!cls) return;
+  if(PIP.tab==='picker'){
+    q('#mPick').onclick = () => doPick('mini');
+    if(q('#mCor')) q('#mCor').onclick = () => scorePick(S.picker.current, true);
+    if(q('#mInc')) q('#mInc').onclick = () => scorePick(S.picker.current, false);
+    if(q('#mSkip')) q('#mSkip').onclick = () => { const cur=S.picker.current; Store.update({
+      [`picker/${S.cid}/skipped/${cur}`]: todayStr(), [`picker/${S.cid}/called/${cur}`]: null,
+      [`picker/${S.cid}/current`]: null, [`picker/${S.cid}/scored`]: null }); };
+    q('#mReset').onclick = e => { e.preventDefault(); Store.update({[`picker/${S.cid}/called`]:null, [`picker/${S.cid}/current`]:null, [`picker/${S.cid}/scored`]:null}); };
+    if(q('#mSay')) q('#mSay').onclick = e => { e.preventDefault(); speak(spokenName(S.picker.current)); };
+  } else {
+    doc.querySelectorAll('.m-chip').forEach(c=>c.onclick=()=>{ PIP.sel=c.dataset.sid; renderMini(); });
+    if(q('#mCancel')) q('#mCancel').onclick = () => { PIP.sel=null; renderMini(); };
+    doc.querySelectorAll('.m-b').forEach(b=>b.onclick=()=>{
+      const targets = PIP.sel==='all' ? activeStudents().map(s=>s.id) : [PIP.sel];
+      const bid=b.dataset.bid;
+      const beh = bid==='_plus1' ? {id:'_custom', e:'➕', l:'Quick point', p:1}
+                : bid==='_minus1' ? {id:'_custom', e:'➖', l:'Quick point', p:-1}
+                : {id:bid, ...S.behaviors[bid]};
+      PIP.sel=null; award(targets, beh); renderMini();
+    });
+  }
+}
+function miniPickerHTML(){
+  const {names,p,eligible,calledList} = pickerData();
+  const cur = p.current && names[p.current] ? p.current : null;
+  const calledCount = calledList.filter(id=>eligible.some(s=>s.id===id)).length;
+  return `
+    <div class="m-name" id="mBigName">${cur ? esc(names[cur]) : 'Ready?'}</div>
+    <div class="m-row"><button class="m-pick" id="mPick">🔀 Pick</button></div>
+    ${cur && !p.scored ? `<div class="m-row m-score">
+        <button class="m-btn good" id="mCor">✅ ${signed(S.settings.correct)}</button>
+        <button class="m-btn bad" id="mInc">❌ ${signed(S.settings.incorrect)}</button>
+        <button class="m-btn" id="mSkip" title="Not here today">🚫</button></div>` : ''}
+    ${cur && p.scored ? `<div class="m-note m-score">${p.scored==='c'?'✅ Marked correct':'❌ Marked incorrect'}</div>` : ''}
+    <div class="m-note">${calledCount} of ${eligible.length} called · <a href="#" id="mReset">Reset</a>${cur && canSpeak ? ' · <a href="#" id="mSay">🗣️ Say again</a>' : ''}</div>`;
+}
+function miniBoardHTML(){
+  const studs=activeStudents(), names=displayNames(studs), tot=periodTotals();
+  if(PIP.sel){
+    const who = PIP.sel==='all' ? 'Whole class' : names[PIP.sel];
+    const bs=sortedBehaviors();
+    const btn = b => `<button class="m-b ${b.p<0?'neg':'pos'}" data-bid="${b.id}"><span class="e">${esc(b.e)}</span><span>${esc(b.l)}</span><span class="p">${signed(b.p)}</span></button>`;
+    return `<div class="m-panel"><div class="m-who">${esc(who)}<button class="m-btn" id="mCancel">✕</button></div>
+      <div class="m-bgrid">
+        <button class="m-b pos" data-bid="_plus1"><span class="e">➕</span><span>Quick point</span><span class="p">+1</span></button>
+        <button class="m-b neg" data-bid="_minus1"><span class="e">➖</span><span>Quick point</span><span class="p">-1</span></button>
+        ${bs.filter(b=>b.p>=0).map(btn).join('')}${bs.filter(b=>b.p<0).map(btn).join('')}
+      </div></div>`;
+  }
+  return `<div class="m-grid">
+    <button class="m-chip all" data-sid="all">👥 All</button>
+    ${studs.map(s=>{ const n=tot[s.id]||0; return `<button class="m-chip" data-sid="${s.id}" style="background:${colorFor(s.id)}">${esc(names[s.id])}<b class="${n>0?'pos':n<0?'neg':''}">${n}</b></button>`; }).join('')}
+  </div>`;
+}
+// Shown when the app was opened from the Google Sites "Pop out" button: one click opens the floating window.
+function showPopPrompt(){
+  history.replaceState(null, '', location.pathname + location.search);
+  const d=document.createElement('div'); d.id='popPrompt';
+  d.style.cssText='position:fixed;inset:0;z-index:200;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center';
+  d.innerHTML=`<div style="background:#fff;border-radius:16px;padding:26px;text-align:center;max-width:380px;font-family:Montserrat,sans-serif">
+    <div style="font-size:20px;font-weight:800;margin-bottom:8px">Ready to float?</div>
+    <div style="color:#666;font-size:14px;margin-bottom:16px">Click below to open the mini window. Keep this tab open in the background while you teach.</div>
+    <button class="btn red" id="popGo" style="font-size:16px">⧉ Open the floating window</button>
+    <div style="margin-top:10px"><a href="#" id="popNo" style="color:#888;font-size:13px">Not now</a></div></div>`;
+  document.body.appendChild(d);
+  $('#popGo').onclick = openMini;
+  $('#popNo').onclick = e => { e.preventDefault(); d.remove(); };
+}
+
 /* ----- Student page (MODE = "student") ----- */
 const ST = { roster:{}, cid:null, sid:null, pin:null };
 function bootStudent(){
@@ -1203,14 +1383,13 @@ async function studentStart(){
     onSave: d => ref.update({d:JSON.stringify(d), t:firebase.database.ServerValue.TIMESTAMP}),
     onClose: () => { ST.sid=null; $('#studentView').classList.remove('hidden'); renderStudent(); } });
 }
-function hideReveal(){
-  const ov=$('#reveal'); if(ov.classList.contains('hidden')) return;
-  clearTimeout(revealTimer);
+function hideReveal(doc=document){
+  const ov=doc.getElementById('reveal'); if(!ov || ov.classList.contains('hidden')) return;
+  clearTimeout(ov._t); clearTimeout(ov._outT);
   ov.classList.add('out');
-  clearTimeout(revealOutTimer);
-  revealOutTimer = setTimeout(()=>{ ov.className='hidden'; ov.innerHTML=''; }, 350);
+  ov._outT = setTimeout(()=>{ ov.className='hidden'; ov.innerHTML=''; if(PIP && doc===PIP.doc) miniAfterReveal(); }, 350);
 }
-$('#reveal').onclick = hideReveal;
+$('#reveal').onclick = () => hideReveal();
 document.addEventListener('keydown', e => { if(e.key==='Escape') hideReveal(); });
 
 function scorePick(sid, correct){
@@ -1352,6 +1531,22 @@ function renderSetup(){
           <div class="row"><button class="btn dark savesay">Save pronunciations</button></div>
         </details>` : ''}
       </div>`; }).join('')}
+    <div class="card" id="miniCard">
+      <h3>⧉ Floating mini window</h3>
+      <div class="hint">The <b>⧉ Pop out</b> button at the top opens a small Picker + Points window that floats on top of your slides and other programs.
+        It works in Chrome and Edge. ${window.self!==window.top
+          ? 'Google Sites doesn\'t allow it inside an embed, so Pop out opens the app\'s direct link in a new tab first. Paste that link here (for example your GitHub Pages address for this file).'
+          : (canPip ? '✅ This browser supports it.' : '⚠️ This browser doesn\'t support it. Use Chrome or Edge.')}</div>
+      <div class="row">Direct link to this app:
+        <input class="field" id="setDirectUrl" placeholder="https://yourname.github.io/.../class-points.html" value="${esc(S.settings.directUrl||'')}" style="flex:1;min-width:260px"></div>
+      <div class="row">When you pick from the floating window, show the reveal:
+        <select class="field" id="setMiniReveal">
+          <option value="mini" ${(S.settings.miniReveal||'mini')==='mini'?'selected':''}>Inside the floating window</option>
+          <option value="grow" ${S.settings.miniReveal==='grow'?'selected':''}>Grow the window big (click to shrink it back)</option>
+          <option value="off" ${S.settings.miniReveal==='off'?'selected':''}>Don't show it</option>
+        </select>
+        <button class="btn dark" id="saveMini">Save</button></div>
+    </div>
     <div class="card">
       <h3>🔔 Sound effects</h3>
       <div class="row"><label><input type="checkbox" id="sfxOn" ${sfxOn()?'checked':''}> Play a sound when points are given or taken away</label></div>
@@ -1464,6 +1659,7 @@ function renderSetup(){
       Store.update(upd).then(()=>toast('Pronunciations saved'));
     };
   });
+  $('#saveMini').onclick = () => Store.update({'settings/directUrl':$('#setDirectUrl').value.trim()||null, 'settings/miniReveal':$('#setMiniReveal').value}).then(()=>toast('Mini window settings saved'));
   $('#sfxPosTest').onclick = () => playSfx('pos', $('#sfxPos').value, Number($('#sfxVol').value));
   $('#sfxNegTest').onclick = () => playSfx('neg', $('#sfxNeg').value, Number($('#sfxVol').value));
   $('#saveSfx').onclick = () => Store.update({
