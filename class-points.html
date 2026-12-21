@@ -152,6 +152,30 @@
   @keyframes rvBounce { 0%{transform:translateY(-140%)} 45%{transform:translateY(0)} 62%{transform:translateY(-14%)} 78%{transform:translateY(0)} 90%{transform:translateY(-4%)} 100%{transform:translateY(0)} }
   @keyframes rvTwinkle { 0%,100%{opacity:.15; transform:scale(.5)} 50%{opacity:1; transform:scale(1.15) rotate(20deg)} }
 
+  /* Countdown timer */
+  .t-wrap { max-width:760px; margin:10px auto; }
+  .t-face { background:#fff; border:1px solid var(--line); border-radius:18px; padding:20px 10px; text-align:center; transition:background .3s; }
+  .t-disp { font-family:'Fredoka','Montserrat',sans-serif; font-weight:700; font-size:clamp(70px,17vw,210px); line-height:1; letter-spacing:2px; font-variant-numeric:tabular-nums; color:#111; transition:color .3s; }
+  .t-msg { font-weight:800; font-size:clamp(18px,3vw,34px); color:var(--red); min-height:1.2em; margin-top:6px; }
+  .t-row { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; margin-top:10px; }
+  .t-row2 { grid-template-columns:2fr 1fr 1fr; }
+  .t-btn { border:none; background:#e9e9e9; border-radius:12px; padding:12px 6px; font-size:17px; font-weight:800; font-family:inherit; cursor:pointer; }
+  .t-btn:hover { background:#dedede; }
+  .t-btn.t-go { background:#4cbb5f; color:#fff; } .t-btn.t-go:disabled { opacity:.5; cursor:default; }
+  .t-btn.t-clear { background:transparent; font-weight:600; }
+  .t-wrap[data-state=warn] .t-disp { color:#d9822b; }
+  .t-wrap[data-state=danger] .t-disp { color:var(--red); animation:tPulse 1s ease-in-out infinite; }
+  .t-wrap[data-state=done] .t-face { background:#fdecea; animation:tFlash .9s ease-in-out 4; }
+  .t-wrap[data-state=done] .t-disp { color:var(--red); }
+  @keyframes tPulse { 50% { transform:scale(1.04); } }
+  @keyframes tFlash { 50% { background:#f8c9c2; } }
+  .t-mini { margin:0; }
+  .t-mini .t-face { padding:8px 4px; border-radius:12px; }
+  .t-mini .t-disp { font-size:min(20vw,76px); }
+  .t-mini .t-msg { font-size:14px; margin-top:2px; }
+  .t-mini .t-row { gap:4px; margin-top:6px; }
+  .t-mini .t-btn { padding:7px 2px; font-size:13px; border-radius:9px; }
+
   /* Decoration editor */
   #editor { position:fixed; inset:0; z-index:90; background:rgba(0,0,0,.55); display:flex; align-items:center; justify-content:center; padding:2vh 2vw; }
   #editor.fullpage { position:static; background:transparent; padding:12px; }
@@ -216,6 +240,7 @@
     <nav class="tabs hidden" id="tabs">
       <button class="tab" data-view="board">Board</button>
       <button class="tab" data-view="picker">Picker</button>
+      <button class="tab" data-view="timer">Timer</button>
       <button class="tab" data-view="report">Report</button>
       <button class="tab" data-view="setup">Setup</button>
     </nav>
@@ -238,6 +263,7 @@
   <main id="mainView" class="hidden">
     <section id="view-board"></section>
     <section id="view-picker" class="hidden"></section>
+    <section id="view-timer" class="hidden"></section>
     <section id="view-report" class="hidden"></section>
     <section id="view-setup" class="hidden"></section>
   </main>
@@ -508,6 +534,10 @@ function playSfx(kind, name, volOverride){
     });
   }catch(e){ /* no sound support: stay quiet */ }
 }
+SFX.timer = {
+  tick: {label:'Tick', notes:[{f:1250,t:0,d:.06,w:'square',v:.22}]},
+  bell: {label:'Bell', notes:[0,.55,1.1].flatMap(t=>[{f:880,t,d:.5,w:'triangle'},{f:1320,t,d:.45,w:'sine',v:.35}])}
+};
 const sfxOn = () => S.settings.sfx !== false;
 
 /* ---------------- Awarding points ---------------- */
@@ -562,7 +592,7 @@ function toast(html, withUndo){
 function setView(v){
   S.view=v; closePop();
   document.querySelectorAll('.tab').forEach(b=>b.classList.toggle('active', b.dataset.view===v));
-  ['board','picker','report','setup'].forEach(x=>$('#view-'+x).classList.toggle('hidden', x!==v));
+  ['board','picker','timer','report','setup'].forEach(x=>$('#view-'+x).classList.toggle('hidden', x!==v));
   render(); if(v==='setup') renderSetup();
 }
 document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>setView(b.dataset.view));
@@ -573,6 +603,7 @@ function render(){
   if(S.view==='board') renderBoard();
   else if(S.view==='picker') renderPicker();
   else if(S.view==='report') renderReport();
+  else if(S.view==='timer') renderTimer();
 }
 function renderHeader(){
   const sel=$('#classSel'), ids=sortedClassIds();
@@ -1207,6 +1238,15 @@ const MINI_CSS = `
   .m-b .e { font-size:17px; } .m-b .p { margin-left:auto; font-weight:800; }
   .m-b.pos .p { color:#3d9a6a; } .m-b.neg .p { color:#d45454; }
   .m-empty { text-align:center; color:#888; padding:30px 10px; font-weight:600; }
+  @media (max-width:320px){
+    .mh { padding:4px; gap:2px; } .mh select { max-width:84px; font-size:11px; } .mt { padding:4px 6px; font-size:11px; }
+    .m-name { font-size:min(14vw,44px); margin:6px 0 8px; }
+    .m-pick { padding:7px 18px; font-size:15px; } .m-btn { padding:5px 9px; font-size:13px; }
+    .m-grid { grid-template-columns:repeat(auto-fill,minmax(66px,1fr)); gap:4px; }
+    .m-chip { font-size:11.5px; padding:5px 2px; } .m-chip b { font-size:11px; }
+    .m-bgrid { grid-template-columns:1fr; } .mb { padding:6px; }
+  }
+  @media (max-height:330px){ .m-name { margin:2px 0 6px; } .m-note { margin-top:4px; } }
 `;
 async function openMini(){
   // Inside a Google Sites embed the floating window isn't allowed, so hand off to the app's direct link.
@@ -1219,7 +1259,10 @@ async function openMini(){
   if(!canPip){ toast('The floating window needs Chrome or Edge (version 116 or newer).'); return; }
   if(PIP){ try{ PIP.win.focus(); }catch(e){} return; }
   let win;
-  try{ win = await documentPictureInPicture.requestWindow({width:360, height:520}); }
+  // Open at the size you last left it on this computer (smaller default the first time)
+  let size = {width:290, height:380};
+  try{ const sv=JSON.parse(localStorage.getItem('cpMiniSize')||'null'); if(sv && sv.width>=200 && sv.height>=220) size=sv; }catch(e){}
+  try{ win = await documentPictureInPicture.requestWindow(size); }
   catch(e){ toast('Couldn\'t open the floating window: '+(e.message||e)); return; }
   const doc = win.document;
   doc.title = 'Class Points';
@@ -1230,7 +1273,10 @@ async function openMini(){
   doc.getElementById('reveal').onclick = () => hideReveal(doc);
   doc.addEventListener('keydown', e => { if(e.key==='Escape') hideReveal(doc); });
   PIP = { win, doc, tab: S.miniTab || 'picker', sel:null, msg:'' };
-  win.addEventListener('pagehide', () => { PIP = null; });
+  const saveSize = () => { if(PIP && PIP.prevSize) return;   // don't remember the temporary "grown" reveal size
+    try{ localStorage.setItem('cpMiniSize', JSON.stringify({width:win.innerWidth, height:win.innerHeight})); }catch(e){} };
+  let rT; win.addEventListener('resize', () => { clearTimeout(rT); rT=setTimeout(saveSize, 400); });
+  win.addEventListener('pagehide', () => { saveSize(); PIP = null; });
   const pr=$('#popPrompt'); if(pr) pr.remove();
   renderMini();
 }
@@ -1251,7 +1297,8 @@ function renderMini(){
   const doc=PIP.doc, root=doc.getElementById('mini'); if(!root) return;
   const cls=curClass(), ids=sortedClassIds();
   let body;
-  if(!cls) body='<div class="m-empty">Add a class in Setup first.</div>';
+  if(PIP.tab==='timer') body=timerHTML('mini');
+  else if(!cls) body='<div class="m-empty">Add a class in Setup first.</div>';
   else if(PIP.tab==='picker') body=miniPickerHTML();
   else body=miniBoardHTML();
   const msg = PIP.msg || S.lastMsg || '';
@@ -1260,6 +1307,7 @@ function renderMini(){
       <select id="mClass">${ids.map(id=>`<option value="${id}" ${id===S.cid?'selected':''}>${esc(S.classes[id].name)}</option>`).join('')}</select>
       <button class="mt ${PIP.tab==='picker'?'on':''}" data-t="picker">🎯 Pick</button>
       <button class="mt ${PIP.tab==='board'?'on':''}" data-t="board">⭐ Points</button>
+      <button class="mt ${PIP.tab==='timer'?'on':''}" data-t="timer">⏱ Timer</button>
     </div>
     <div class="mb">${body}</div>
     <div class="mfoot"><span class="sp">${msg}</span>${S.undo.length?'<button id="mUndo">↶ Undo</button>':''}</div>`;
@@ -1268,6 +1316,7 @@ function renderMini(){
   q('#mClass').onchange = e => { PIP.sel=null; chooseClass(e.target.value, true); };
   doc.querySelectorAll('.mt').forEach(b=>b.onclick=()=>{ PIP.tab=S.miniTab=b.dataset.t; PIP.sel=null; renderMini(); });
   if(q('#mUndo')) q('#mUndo').onclick = undoLast;
+  if(PIP.tab==='timer'){ bindTimer(root); updateTimers(); return; }
   if(!cls) return;
   if(PIP.tab==='picker'){
     q('#mPick').onclick = () => doPick('mini');
@@ -1336,6 +1385,87 @@ function showPopPrompt(){
   document.body.appendChild(d);
   $('#popGo').onclick = openMini;
   $('#popNo').onclick = e => { e.preventDefault(); d.remove(); };
+}
+
+
+/* ================= COUNTDOWN TIMER =================
+   Runs in this page; the main Timer tab and the floating window's Timer tab both show the same timer. */
+const T = { dur:0, rem:0, end:0, running:false, done:false, fired:{} };
+try{ const sv=JSON.parse(localStorage.getItem('cpTimer')||'null');
+  if(sv){ Object.assign(T, sv, {fired:{}}); if(T.running && T.end<=Date.now()){ T.running=false; T.rem=0; } } }catch(e){}
+// a timer still running from before a reload: don't re-announce warnings it already passed
+setTimeout(()=>{ if(T.running) tMarkPassed(); }, 0);
+const tSave = () => { try{ localStorage.setItem('cpTimer', JSON.stringify({dur:T.dur, rem:T.rem, end:T.end, running:T.running})); }catch(e){} };
+const tLeft = () => T.running ? Math.max(0, T.end-Date.now()) : T.rem;
+const tFmt = ms => { const sec=Math.ceil(ms/1000), m=Math.floor(sec/60), x=sec%60; return String(m).padStart(2,'0')+':'+String(x).padStart(2,'0'); };
+const tSet = () => Object.assign({ann:[60], ticks:true, endSound:true, endSay:true, endText:"Time's up!"}, S.settings.timer||{});
+const tPhrase = sec => sec>=60 ? (sec===60 ? 'One minute remaining' : `${sec/60} minutes remaining`) : `${sec} seconds remaining`;
+function tMarkPassed(){ // don't announce warnings that are already at or past when you press Start/add time
+  const left=tLeft(); T.fired={};
+  tSet().ann.forEach(a=>{ if(a*1000 >= left-500) T.fired['a'+a]=true; });
+}
+function tAdd(sec){
+  const max=99*60*1000+59000;
+  if(T.running){ T.end=Math.min(T.end+sec*1000, Date.now()+max); }
+  else { T.rem=Math.min(T.rem+sec*1000, max); T.dur=T.rem; }
+  T.done=false; tMarkPassed(); tSave(); updateTimers();
+}
+function tStart(){ if(T.running || T.rem<=0) return; T.end=Date.now()+T.rem; T.running=true; T.done=false; tMarkPassed(); tSave(); updateTimers(true); }
+function tPause(){ if(!T.running) return; T.rem=tLeft(); T.running=false; tSave(); updateTimers(true); }
+function tReset(){ T.running=false; T.rem=T.dur; T.done=false; T.fired={}; tSave(); updateTimers(true); }
+function tClear(){ T.running=false; T.rem=0; T.dur=0; T.done=false; T.fired={}; tSave(); updateTimers(true); }
+function tTick(){
+  if(!T.running) return;
+  const left=tLeft(), cfg=tSet(), vol=S.settings.sfxVol!=null?Number(S.settings.sfxVol):0.7;
+  cfg.ann.forEach(a=>{ if(!T.fired['a'+a] && left<=a*1000){ T.fired['a'+a]=true; if(left>0) speak(tPhrase(a)); } });
+  if(cfg.ticks && left>0 && left<=10000){ const sNo=Math.ceil(left/1000); if(!T.fired['t'+sNo]){ T.fired['t'+sNo]=true; playSfx('timer','tick',vol); } }
+  if(left<=0){
+    T.running=false; T.rem=0; T.done=true; tSave();
+    if(cfg.endSound) playSfx('timer','bell',vol);
+    if(cfg.endSay) setTimeout(()=>speak(cfg.endText||"Time's up!"), cfg.endSound?400:0);
+    updateTimers(true);
+  }
+  updateTimers();
+}
+// Tick from this page AND from the floating window (a visible window keeps the timer on time even if this tab is in the background)
+setInterval(tTick, 200);
+let pipTick=null;
+function timerHTML(where){
+  const mini = where==='mini';
+  return `<div class="t-wrap ${mini?'t-mini':''}">
+    <div class="t-face"><div class="t-disp">${tFmt(tLeft())}</div><div class="t-msg"></div></div>
+    <div class="t-row">${[[30,'+30s'],[60,'+1m'],[120,'+2m'],[300,'+5m']].map(([v,l])=>`<button class="t-btn" data-tadd="${v}">${l}</button>`).join('')}</div>
+    <div class="t-row t-row2">
+      <button class="t-btn t-go" data-tact="go">▶ Start</button>
+      <button class="t-btn" data-tact="reset" title="Back to the starting time">↻</button>
+      <button class="t-btn t-clear" data-tact="clear">Clear</button>
+    </div></div>`;
+}
+function bindTimer(root){
+  root.querySelectorAll('[data-tadd]').forEach(b=>b.onclick=()=>tAdd(+b.dataset.tadd));
+  root.querySelectorAll('[data-tact]').forEach(b=>b.onclick=()=>{
+    const a=b.dataset.tact;
+    if(a==='go') T.running ? tPause() : tStart(); else if(a==='reset') tReset(); else tClear();
+  });
+}
+function updateTimers(){
+  const left=tLeft(), txt=tFmt(left);
+  const state = T.done ? 'done' : (T.running||left>0) && left<=10000 && left>0 ? 'danger' : (left>0 && left<=60000) ? 'warn' : '';
+  [document, PIP && PIP.doc].filter(Boolean).forEach(doc=>{
+    doc.querySelectorAll('.t-wrap').forEach(w=>{
+      const d=w.querySelector('.t-disp'), m=w.querySelector('.t-msg'), go=w.querySelector('[data-tact=go]');
+      if(d.textContent!==txt) d.textContent=txt;
+      w.dataset.state=state;
+      m.textContent = T.done ? (tSet().endText||"Time's up!") : '';
+      const lbl = T.running ? '⏸ Pause' : (left>0 && left<T.dur ? '▶ Resume' : '▶ Start');
+      if(go.textContent!==lbl) go.textContent=lbl;
+      go.disabled = !T.running && left<=0;
+    });
+  });
+  if(PIP && !pipTick){ pipTick = PIP.win.setInterval(tTick, 200); PIP.win.addEventListener('pagehide', ()=>{ pipTick=null; }); }
+}
+function renderTimer(){
+  const el=$('#view-timer'); el.innerHTML = timerHTML('main'); bindTimer(el); updateTimers();
 }
 
 /* ----- Student page (MODE = "student") ----- */
@@ -1548,6 +1678,19 @@ function renderSetup(){
         <button class="btn dark" id="saveMini">Save</button></div>
     </div>
     <div class="card">
+      <h3>⏱ Timer</h3>
+      <div class="row">Say a warning at:
+        ${[[300,'5 minutes'],[120,'2 minutes'],[60,'1 minute'],[30,'30 seconds']].map(([v,l])=>`<label><input type="checkbox" class="tAnn" value="${v}" ${tSet().ann.includes(v)?'checked':''}> ${l}</label>`).join(' ')}
+        <button class="btn" id="tTest">🔊 Test</button></div>
+      <div class="row"><label><input type="checkbox" id="tTicks" ${tSet().ticks?'checked':''}> Beep each second for the last 10 seconds</label></div>
+      <div class="row"><label><input type="checkbox" id="tEndSound" ${tSet().endSound?'checked':''}> Ring a bell when time is up</label>
+        <label><input type="checkbox" id="tEndSay" ${tSet().endSay?'checked':''}> and say:</label>
+        <input class="field" id="tEndText" value="${esc(tSet().endText)}" style="width:220px"></div>
+      <div class="row"><button class="btn dark" id="saveTimer">Save timer settings</button></div>
+      <div class="hint">Warnings are only said if there's still that much time left when you press Start, so a 45-second timer won't announce "One minute remaining."
+        The timer uses the voice you picked under Speech, and the sound effects volume.</div>
+    </div>
+    <div class="card">
       <h3>🔔 Sound effects</h3>
       <div class="row"><label><input type="checkbox" id="sfxOn" ${sfxOn()?'checked':''}> Play a sound when points are given or taken away</label></div>
       <div class="row">Positive points:
@@ -1659,6 +1802,11 @@ function renderSetup(){
       Store.update(upd).then(()=>toast('Pronunciations saved'));
     };
   });
+  $('#tTest').onclick = () => { const a=[...document.querySelectorAll('.tAnn:checked')].map(x=>+x.value); speak(tPhrase(a.length ? Math.min(...a) : 60)); };
+  $('#saveTimer').onclick = () => Store.update({'settings/timer': {
+      ann:[...document.querySelectorAll('.tAnn:checked')].map(x=>+x.value), ticks:$('#tTicks').checked,
+      endSound:$('#tEndSound').checked, endSay:$('#tEndSay').checked, endText:$('#tEndText').value.trim()||"Time's up!" }})
+    .then(()=>toast('Timer settings saved'));
   $('#saveMini').onclick = () => Store.update({'settings/directUrl':$('#setDirectUrl').value.trim()||null, 'settings/miniReveal':$('#setMiniReveal').value}).then(()=>toast('Mini window settings saved'));
   $('#sfxPosTest').onclick = () => playSfx('pos', $('#sfxPos').value, Number($('#sfxVol').value));
   $('#sfxNegTest').onclick = () => playSfx('neg', $('#sfxNeg').value, Number($('#sfxVol').value));
