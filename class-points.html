@@ -26,6 +26,9 @@
   .tab { background:transparent; color:#ccc; border:none; padding:8px 14px; border-radius:8px; font-weight:700; font-size:14px; }
   .tab.active { background:var(--red); color:#fff; }
   .tab:hover:not(.active) { background:#222; color:#fff; }
+  .autobadge { background:#222; color:#ddd; border:1px solid #444; border-radius:999px; padding:5px 11px; font-size:12px; font-weight:700; white-space:nowrap; }
+  .autobadge.special { background:var(--red); border-color:var(--red); color:#fff; }
+  .autobadge.paused { color:#888; }
   .signout { background:transparent; border:1px solid #444; color:#aaa; border-radius:8px; padding:6px 10px; font-size:12px; }
   .demo-banner { background:#fff4d6; color:#7a5a00; text-align:center; font-size:13px; font-weight:600; padding:6px; }
 
@@ -237,6 +240,7 @@
   <header>
     <div class="logo">Class <span>Points</span></div>
     <select id="classSel" class="hidden"></select>
+    <button class="autobadge hidden" id="autoBadge" title="Bell schedule auto-switch (click for settings)"></button>
     <nav class="tabs hidden" id="tabs">
       <button class="tab" data-view="board">Board</button>
       <button class="tab" data-view="picker">Picker</button>
@@ -397,6 +401,7 @@ function start(uid){
   setupEdge();
   if(location.hash==='#popout' && window.self===window.top) showPopPrompt();
   if(IS_DEMO) seedDemo();
+  startAutoSwitch();
 
   Store.listen('classes', v => { S.classes=v||{}; S.loaded.classes=true; ensurePins(); publishRoster(); ensureClass(); render(); maybeRenderSetup(); });
   Store.listen('settings', v => { S.settings=Object.assign({correct:1,incorrect:0}, v||{}); S.loaded.settings=true; ensureClass(); render(); });
@@ -1697,6 +1702,7 @@ function renderSetup(){
           <div class="row"><button class="btn dark savesay">Save pronunciations</button></div>
         </details>` : ''}
       </div>`; }).join('')}
+    ${autoCard()}
     <div class="card" id="miniCard">
       <h3>⧉ Floating mini window</h3>
       <div class="hint">The <b>⧉ Pop out</b> button at the top opens a small Picker + Points window that floats on top of your slides and other programs.
@@ -1792,6 +1798,7 @@ function renderSetup(){
       <pre>${esc(RULES_TEXT)}</pre></details></div>`}`;
 
   bindDecorCard();
+  bindAutoCard();
   $('#addClass').onclick = () => {
     const name=$('#newClass').value.trim(); if(!name) return;
     const cid=Store.key();
@@ -1955,6 +1962,131 @@ function bindDecorCard(){
     const pb=card.querySelector('.tc-pin');
     if(pb) pb.onclick = () => { if(confirm(`Give ${names[sid]} a new PIN? Their old PIN will stop working; their design stays.`)) changePin(cid, sid); };
   });
+}
+
+/* ================= BELL SCHEDULE AUTO-SWITCH =================
+   Reads the public "bellSchedule" node written by the Bell Schedule Manager (same Firebase project).
+   During a block it shows that block's class; between blocks it shows the class coming up next,
+   so the next Core is ready as students walk in. A class you pick by hand stays until the next block. */
+const BELL = { data:null, loaded:false, lastKey:null };
+const bPad = n => String(n).padStart(2,'0');
+const bSec = t => { const [h,m]=String(t).split(':').map(Number); return h*3600+m*60; };
+const b12 = t => { let [h,m]=String(t).split(':').map(Number); const ap=h>=12?'PM':'AM'; h=h%12||12; return `${h}:${bPad(m)} ${ap}`; };
+const BDAYS = ['sun','mon','tue','wed','thu','fri','sat'];
+const BNAMES = {regular:'Regular', flex:'Flex', early:'Early Release', delay:'2-Hour Delay', none:'No School'};
+const blockKey = name => String(name).trim().replace(/[.#$\/\[\]]/g,'_');
+const autoOn = () => S.settings.autoSwitch !== false;
+const bList = x => !x ? [] : Array.isArray(x) ? x.filter(Boolean) : Object.values(x);
+
+function startAutoSwitch(){
+  if(IS_DEMO || MODE!=='teacher') return;
+  firebase.database().ref('bellSchedule').on('value',
+    s => { BELL.data=s.val(); BELL.loaded=true; BELL.err=null; autoTick(); maybeRenderSetup(); },
+    e => { BELL.loaded=true; BELL.err=e.message; renderAutoBadge(); maybeRenderSetup(); });
+  setInterval(autoTick, 5000);
+}
+function bellToday(d){
+  const B=BELL.data; if(!B || !B.schedules) return null;
+  const dk=`${d.getFullYear()}-${bPad(d.getMonth()+1)}-${bPad(d.getDate())}`;
+  const key=(B.overrides||{})[dk] || (B.weekdays||{})[BDAYS[d.getDay()]] || (d.getDay()%6===0 ? 'none' : 'regular');
+  const blocks = key==='none' ? [] : bList((B.schedules[key]||{}).blocks)
+    .filter(b=>b.name && b.start && b.end).sort((a,b)=>bSec(a.start)-bSec(b.start));
+  return {dk, key, blocks};
+}
+function bellNow(){
+  const d=new Date(), sch=bellToday(d); if(!sch) return null;
+  const t=d.getHours()*3600+d.getMinutes()*60+d.getSeconds();
+  let cur=null, next=null;
+  for(const b of sch.blocks){ const s=bSec(b.start), e=bSec(b.end);
+    if(t>=s && t<e){ cur=b; break; } if(t<s){ next=b; break; } }
+  return {sch, t, cur, next, target: cur || next};
+}
+// Which class goes with a block: what you saved in Setup, otherwise a class whose name starts with the block name
+function guessClass(name){
+  const n=String(name).trim().toLowerCase().replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+  const re=new RegExp('^'+n+'(\\D|$)');
+  return sortedClassIds().find(id=>re.test(String(S.classes[id].name||'').trim().toLowerCase())) || '';
+}
+function classForBlock(name){
+  const map=S.settings.blockMap||{}, k=blockKey(name);
+  const cid = k in map ? map[k] : guessClass(name);
+  return cid && S.classes[cid] ? cid : '';
+}
+function autoTick(){
+  renderAutoBadge();
+  if(!autoOn() || !S.loaded.classes || !S.loaded.settings) return;
+  const st=bellNow(); if(!st || !st.target) return;
+  // key changes when passing time starts AND again when the block itself starts
+  const key=`${st.sch.dk}|${st.sch.key}|${st.target.name}|${st.target.start}|${st.cur?'in':'next'}`;
+  if(key===BELL.lastKey) return;
+  // don't yank the class away mid-action; try again in 5 seconds
+  if(S.rolling || ED || S.pop || !$('#reveal').classList.contains('hidden')) return;
+  const firstCheck = BELL.lastKey===null;
+  BELL.lastKey=key;
+  let cid=classForBlock(st.target.name);
+  if(!cid && firstCheck){
+    // page just opened during lunch/recess/etc.: show the class you most recently had today
+    const i=st.sch.blocks.indexOf(st.target);
+    for(let j=i-1; j>=0 && !cid; j--) cid=classForBlock(st.sch.blocks[j].name);
+  }
+  if(cid && cid!==S.cid){
+    chooseClass(cid);
+    const m=`🔔 Switched to ${esc(S.classes[cid].name)}`;
+    if(!firstCheck){ toast(m); miniMsg(m); }
+  }
+}
+function renderAutoBadge(){
+  const b=$('#autoBadge'); if(!b) return;
+  if(IS_DEMO || MODE!=='teacher' || !BELL.loaded || (!BELL.data && !BELL.err)){ b.classList.add('hidden'); return; }
+  b.classList.remove('hidden');
+  b.onclick = () => { setView('setup'); setTimeout(()=>{ const c=$('#autoCard'); if(c) c.scrollIntoView({behavior:'smooth'}); },150); };
+  const st = BELL.err ? null : bellNow();
+  const special = st && (st.sch.key==='early' || st.sch.key==='delay');
+  let txt;
+  if(BELL.err) txt='🔔 Schedule unavailable';
+  else if(!st) txt='🔔 No schedule';
+  else if(st.cur) txt=`${st.cur.name} · ${Math.ceil((bSec(st.cur.end)-st.t)/60)} min left`;
+  else if(st.next) txt=`Next: ${st.next.name} at ${b12(st.next.start)}`;
+  else txt = st.sch.key==='none' ? 'No school today' : 'Done for today';
+  b.textContent = (autoOn() ? '🔔 ' : '🔕 ') + (special ? BNAMES[st.sch.key]+' · ' : '') + txt;
+  b.className = 'autobadge' + (special ? ' special' : '') + (autoOn() ? '' : ' paused');
+}
+function bellBlockNames(){
+  const B=BELL.data; if(!B || !B.schedules) return [];
+  const seen=new Map();
+  ['regular','flex','early','delay',...Object.keys(B.schedules)].forEach(k=>
+    bList((B.schedules[k]||{}).blocks).forEach(b=>{ if(b && b.name && !seen.has(blockKey(b.name))) seen.set(blockKey(b.name), b); }));
+  return [...seen.values()];
+}
+function autoCard(){
+  if(IS_DEMO) return '';
+  const blocks=bellBlockNames(), ids=sortedClassIds();
+  return `<div class="card" id="autoCard">
+    <h3>🔔 Bell schedule auto-switch</h3>
+    <div class="hint">Class Points follows the schedule from your Bell Schedule Manager. During a block it shows that block's class.
+      Between blocks it switches to the class coming up, so the next Core is ready as students walk in.
+      Early Release and 2-Hour Delay are followed automatically. If you change classes by hand, it stays that way until the next passing period or block starts.
+      Blocks set to "don't switch" (like lunch) leave whatever class is showing.</div>
+    ${BELL.err ? `<div class="err">Can't read the bell schedule (${esc(BELL.err)}). Check that the "bellSchedule" rule has ".read": true.</div>`
+      : !blocks.length ? `<div class="err">No bell schedule found yet. Set one up in the Bell Schedule Manager first.</div>` : ''}
+    <div class="row"><label><input type="checkbox" id="autoOn" ${autoOn()?'checked':''}> Switch classes automatically</label></div>
+    ${blocks.length ? `<div class="hint">Match each block to a class. Classes named like the block (e.g. "Core 1") are matched for you.</div>
+      ${blocks.map(b=>{ const sel=classForBlock(b.name); return `<div class="row">
+        <span style="width:150px;font-weight:700">${esc(b.name)}</span>
+        <select class="field automap" data-b="${esc(blockKey(b.name))}">
+          <option value="">— don't switch</option>
+          ${ids.map(id=>`<option value="${id}" ${id===sel?'selected':''}>${esc(S.classes[id].name)}</option>`).join('')}
+        </select></div>`; }).join('')}` : ''}
+    <div class="row"><button class="btn dark" id="saveAuto">Save auto-switch</button></div>
+  </div>`;
+}
+function bindAutoCard(){
+  if(!$('#saveAuto')) return;
+  $('#saveAuto').onclick = () => {
+    const map={}; document.querySelectorAll('#autoCard .automap').forEach(s=>map[s.dataset.b]=s.value);
+    Store.update({'settings/autoSwitch':$('#autoOn').checked, 'settings/blockMap':map})
+      .then(()=>{ BELL.lastKey=null; autoTick(); toast('Auto-switch saved'); });
+  };
 }
 
 function behRow(b){
