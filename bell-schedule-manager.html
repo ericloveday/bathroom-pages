@@ -152,6 +152,11 @@
     <div class="card">
       <h2>Weekly pattern</h2>
       <div class="sub">Which schedule each weekday uses unless you switch it on the Today tab.</div>
+      <div class="sub" id="electiveHint">Name each elective slot for each day: your class (e.g. <b>Robotics</b> or <b>Coding</b>) or <b>Planning</b>.
+        Planning periods show on the bar but don't ring bells. A blank box keeps the slot's name (e.g. "Elective 1").
+        <div class="row" style="margin-top:8px">Quick fill:
+          <button class="small" id="fillMWF">Mon / Wed / Fri class…</button>
+          <button class="small" id="fillTTh">Tue / Thu class…</button></div></div>
       <div class="weekgrid" id="weekGrid"></div>
       <div class="toolbar"><div class="spacer"></div><button class="primary" id="saveWeek">Save weekly pattern</button></div>
     </div>
@@ -294,6 +299,7 @@ $('tabs').onclick = e => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.tab !== 'schedules' && dirty && !confirm('You have unsaved schedule changes. Leave without saving?')) return;
   if (b.dataset.tab !== 'schedules' && dirty){ loadEditor(editKey); }
+  if (b.dataset.tab === 'week') buildWeek();   // picks up elective slots from any schedule you just saved
   document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('active', x === b));
   document.querySelectorAll('.panel').forEach(p => p.classList.toggle('active', p.id === 'p-' + b.dataset.tab));
 };
@@ -458,19 +464,53 @@ $('saveSched').onclick = async () => {
 window.addEventListener('beforeunload', e => { if (dirty){ e.preventDefault(); e.returnValue = ''; } });
 
 /* ---------- WEEK ---------- */
+const slotKey = n => String(n).trim().replace(/[.#$\/\[\]]/g,'_');
+// Every block marked "Elective" in any schedule (e.g. Elective 1, Elective 2)
+function electiveSlots(){
+  const seen = [];
+  KEYS.forEach(k => listOf(((LIVE.schedules||{})[k]||{}).blocks).forEach(b => {
+    if (b && b.type === 'elective' && b.name && !seen.includes(b.name)) seen.push(b.name);
+  }));
+  return seen;
+}
 function buildWeek(){
   const wk = Object.assign({}, DEFAULT_WEEK, LIVE.weekdays || {});
+  const el = LIVE.electives || {}, slots = electiveSlots();
   $('weekGrid').innerHTML = DAYS.map(([k,label]) => `
     <div><b>${label}</b><select data-day="${k}">
       ${['regular','flex','none'].map(v => `<option value="${v}" ${wk[k]===v?'selected':''}>${NAMES[v]}</option>`).join('')}
-    </select></div>`).join('');
+    </select>
+    ${slots.map(n => `<label class="f">${esc(n)}</label>
+      <input type="text" list="electiveNames" class="elec" data-day="${k}" data-slot="${esc(slotKey(n))}"
+        value="${esc((el[k]||{})[slotKey(n)]||'')}" placeholder="${esc(n)}" style="width:100%">`).join('')}
+    </div>`).join('') +
+    `<datalist id="electiveNames"><option value="Robotics"><option value="Coding"><option value="Planning"></datalist>`;
+  $('electiveHint').style.display = slots.length ? '' : 'none';
 }
 $('saveWeek').onclick = async () => {
-  const wk = {sat:'none', sun:'none'};
+  const wk = {sat:'none', sun:'none'}, el = {};
   document.querySelectorAll('#weekGrid select').forEach(s => wk[s.dataset.day] = s.value);
-  try { await ROOT.child('weekdays').set(wk); toast('Weekly pattern saved'); }
+  document.querySelectorAll('#weekGrid .elec').forEach(i => {
+    const v = i.value.trim(); if (!v) return;
+    (el[i.dataset.day] ||= {})[i.dataset.slot] = v;
+  });
+  try { await ROOT.update({ weekdays:wk, electives:el }); toast('Weekly pattern saved'); }
   catch(e){ alert('Could not save: ' + e.message); }
 };
+$('fillMWF').onclick = () => fillElectives(['mon','wed','fri'], ['tue','thu']);
+$('fillTTh').onclick = () => fillElectives(['tue','thu'], ['mon','wed','fri']);
+// The first elective slot gets the class and the rest get Planning on the chosen days.
+// Change any box by hand if your class is in a different slot.
+function fillElectives(onDays, offDays){
+  const cls = prompt('Which elective meets on ' + onDays.map(d => d[0].toUpperCase()+d.slice(1)).join('/') + '? (e.g. Robotics or Coding)');
+  if (!cls) return;
+  const slots = electiveSlots();
+  document.querySelectorAll('#weekGrid .elec').forEach(i => {
+    if (!onDays.includes(i.dataset.day)) return;
+    i.value = i.dataset.slot === slotKey(slots[0]) ? cls.trim() : 'Planning';
+  });
+  toast('Filled in. Check the boxes, then Save.');
+}
 
 /* ---------- SETTINGS ---------- */
 function loadSettings(){
