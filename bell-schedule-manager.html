@@ -1,0 +1,494 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Bell Schedule Manager</title>
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@500;600;700;800;900&display=swap" rel="stylesheet">
+<style>
+  :root{--red:#ce1f07;--red-dark:#a81905;--red-soft:#fde8e5;--ink:#111;--muted:#666;--line:#e3e3e3;--bg:#f4f4f4;--green:#1f8a4c;--amber:#e08a00}
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:'Montserrat',Verdana,sans-serif;background:var(--bg);color:var(--ink);min-height:100vh}
+  header{background:#000;color:#fff;padding:14px 24px;display:flex;align-items:center;gap:14px;border-bottom:4px solid var(--red)}
+  header h1{font-size:20px;font-weight:900;flex:1}
+  header h1 span{color:var(--red)}
+  header .who{font-size:12px;color:#bbb}
+  .wrap{max-width:1100px;margin:0 auto;padding:22px}
+  button{font-family:inherit;cursor:pointer;border-radius:10px;border:2px solid var(--ink);background:#fff;font-weight:700;font-size:14px;padding:8px 14px}
+  button.primary{background:var(--red);border-color:var(--red);color:#fff}
+  button.primary:hover{background:var(--red-dark)}
+  button.ghost{border-color:#ccc;color:#444}
+  button.small{font-size:12px;padding:5px 10px;border-radius:8px}
+  button:disabled{opacity:.5;cursor:default}
+  header button{background:transparent;color:#fff;border-color:#555}
+  .card{background:#fff;border-radius:14px;padding:20px;margin-bottom:18px;border:1px solid var(--line)}
+  .card h2{font-size:17px;font-weight:800;margin-bottom:4px}
+  .card .sub{font-size:13px;color:var(--muted);margin-bottom:14px}
+  input,select{font-family:inherit;font-size:14px;padding:8px 10px;border:1.5px solid #ccc;border-radius:8px;background:#fff}
+  input:focus,select:focus{outline:2px solid var(--red);border-color:var(--red)}
+  label.f{display:block;font-size:12px;font-weight:700;color:var(--muted);margin:12px 0 4px}
+
+  /* login */
+  #login{max-width:380px;margin:80px auto}
+  #login input{width:100%}
+  #login button{width:100%;margin-top:16px}
+  .err{color:var(--red);font-size:13px;font-weight:600;margin-top:10px;min-height:18px}
+
+  /* tabs */
+  .tabs{display:flex;gap:6px;margin-bottom:18px;flex-wrap:wrap}
+  .tabs button{border-color:transparent;background:#e7e7e7}
+  .tabs button.active{background:#000;color:#fff;border-color:#000}
+  .panel{display:none}.panel.active{display:block}
+
+  /* today */
+  .daygrid{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+  .daycard .current{font-size:26px;font-weight:900;margin:4px 0 14px}
+  .daycard .current .tag{font-size:11px;font-weight:800;background:var(--red-soft);color:var(--red);border-radius:99px;padding:3px 9px;vertical-align:middle;margin-left:6px}
+  .choices{display:flex;flex-wrap:wrap;gap:8px}
+  .choices button{border-color:#ccc}
+  .choices button.sel{background:#000;color:#fff;border-color:#000}
+  .choices button.special{border-color:var(--red);color:var(--red)}
+  .choices button.special.sel{background:var(--red);color:#fff}
+  .ovlist{list-style:none}
+  .ovlist li{display:flex;align-items:center;gap:12px;padding:9px 0;border-bottom:1px solid var(--line);font-size:14px}
+  .ovlist li b{min-width:200px}
+  .ovlist li span{flex:1}
+  .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+
+  /* schedule editor */
+  table{width:100%;border-collapse:collapse}
+  th{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);text-align:left;padding:8px 6px;border-bottom:2px solid var(--line)}
+  td{padding:6px;border-bottom:1px solid var(--line);vertical-align:middle}
+  td input[type=text]{width:100%}
+  td .mins{font-size:12px;color:var(--muted);white-space:nowrap}
+  tr.bad td{background:#fff4f2}
+  .warn{font-size:13px;color:var(--red);font-weight:600;margin-top:10px}
+  .ok{font-size:13px;color:var(--green);font-weight:700}
+  .toolbar{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px;align-items:center}
+  .toolbar .spacer{flex:1}
+  .chk{width:18px;height:18px;accent-color:var(--red)}
+
+  .weekgrid{display:grid;grid-template-columns:repeat(5,1fr);gap:12px}
+  .weekgrid div{background:var(--bg);border-radius:10px;padding:12px}
+  .weekgrid b{display:block;margin-bottom:8px}
+  .weekgrid select{width:100%}
+
+  .two{display:grid;grid-template-columns:1fr 1fr;gap:0 20px}
+  .two input[type=text]{width:100%}
+  .hint{font-size:12px;color:var(--muted);margin-top:4px}
+
+  #toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:#000;color:#fff;padding:10px 18px;border-radius:10px;font-weight:700;font-size:14px;display:none;z-index:9}
+  #toast.show{display:block}
+  @media (max-width:760px){.daygrid,.two{grid-template-columns:1fr}.weekgrid{grid-template-columns:1fr 1fr}}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Bell Schedule <span>Manager</span></h1>
+  <div class="who" id="who"></div>
+  <button id="logoutBtn" class="small" style="display:none">Sign out</button>
+</header>
+
+<!-- LOGIN -->
+<div class="card" id="login">
+  <h2>Sign in</h2>
+  <div class="sub">Use the same email and password as your other tools.</div>
+  <label class="f">Email</label><input id="email" type="email" autocomplete="username">
+  <label class="f">Password</label><input id="pw" type="password" autocomplete="current-password">
+  <button class="primary" id="loginBtn">Sign in</button>
+  <div class="err" id="loginErr"></div>
+</div>
+
+<!-- APP -->
+<div class="wrap" id="app" style="display:none">
+  <div class="tabs" id="tabs">
+    <button data-tab="today" class="active">Today</button>
+    <button data-tab="schedules">Schedules</button>
+    <button data-tab="week">Weekly Pattern</button>
+    <button data-tab="settings">Bells &amp; Settings</button>
+  </div>
+
+  <!-- TODAY -->
+  <section class="panel active" id="p-today">
+    <div class="daygrid">
+      <div class="card daycard" id="dayToday"></div>
+      <div class="card daycard" id="dayNext"></div>
+    </div>
+    <div class="card">
+      <h2>Upcoming schedule changes</h2>
+      <div class="sub">Changes reset automatically after their day passes. You can also set a change for any date.</div>
+      <div class="row" style="margin-bottom:12px">
+        <input type="date" id="ovDate">
+        <select id="ovKey"></select>
+        <button class="primary small" id="ovAdd">Set</button>
+      </div>
+      <ul class="ovlist" id="ovList"></ul>
+    </div>
+  </section>
+
+  <!-- SCHEDULES -->
+  <section class="panel" id="p-schedules">
+    <div class="card">
+      <div class="tabs" id="schedTabs" style="margin-bottom:10px"></div>
+      <div class="sub">Times use the 24-hour clock picker your browser shows. Turn <b>Bells</b> off for blocks that shouldn't ring (lunch, recess).</div>
+      <table>
+        <thead><tr><th style="width:30%">Name</th><th>Type</th><th>Start</th><th>End</th><th>Length</th><th>Bells</th><th></th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <div id="schedWarn"></div>
+      <div class="toolbar">
+        <button class="small" id="addRow">+ Add block</button>
+        <select id="copyFrom" class="small"><option value="">Copy times from…</option></select>
+        <div class="spacer"></div>
+        <span id="dirty" class="warn" style="margin:0"></span>
+        <button class="primary" id="saveSched">Save schedule</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- WEEK -->
+  <section class="panel" id="p-week">
+    <div class="card">
+      <h2>Weekly pattern</h2>
+      <div class="sub">Which schedule each weekday uses unless you switch it on the Today tab.</div>
+      <div class="weekgrid" id="weekGrid"></div>
+      <div class="toolbar"><div class="spacer"></div><button class="primary" id="saveWeek">Save weekly pattern</button></div>
+    </div>
+  </section>
+
+  <!-- SETTINGS -->
+  <section class="panel" id="p-settings">
+    <div class="card">
+      <h2>Bells &amp; announcements</h2>
+      <div class="sub">The widget says these out loud after each tone. Use <b>{block}</b> for the class name and <b>{min}</b> for the clean-up minutes. Leave a box empty for a tone only.</div>
+      <div class="two">
+        <div>
+          <label class="f">Clean-up reminder (minutes before end)</label>
+          <input type="number" id="sCleanup" min="0" max="15" style="width:100px">
+          <div class="hint">0 turns the reminder off.</div>
+        </div>
+        <div>
+          <label class="f">Spoken announcements</label>
+          <label style="display:flex;gap:8px;align-items:center;font-weight:600"><input type="checkbox" class="chk" id="sVoice"> Read announcements out loud</label>
+        </div>
+        <div><label class="f">Class start</label><input type="text" id="sStart"></div>
+        <div><label class="f">Clean-up reminder</label><input type="text" id="sClean"></div>
+        <div><label class="f">Class end</label><input type="text" id="sEnd"></div>
+        <div></div>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Weather location</h2>
+      <div class="sub">Preset to Greensboro, NC.</div>
+      <div class="row">
+        <div><label class="f">Latitude</label><input type="number" step="0.0001" id="sLat"></div>
+        <div><label class="f">Longitude</label><input type="number" step="0.0001" id="sLon"></div>
+      </div>
+      <div class="toolbar"><div class="spacer"></div><button class="primary" id="saveSettings">Save settings</button></div>
+    </div>
+  </section>
+</div>
+
+<div id="toast"></div>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<script>
+/* ===== paste the same firebaseConfig you use in your other bathroom-check-out tools ===== */
+const firebaseConfig = {
+  apiKey: "AIzaSyBsja7ruNaLkTDTxyga9qd9TZG2Zz5AjHA",
+  authDomain: "bathroom-check-out.firebaseapp.com",
+  databaseURL: "https://bathroom-check-out-default-rtdb.firebaseio.com",
+  projectId: "bathroom-check-out"
+};
+
+/* ---------- constants & starter data ---------- */
+const KEYS = ['regular','flex','early','delay'];
+const NAMES = {regular:'Regular', flex:'Flex', early:'Early Release', delay:'2-Hour Delay', none:'No School'};
+const TYPES = {core:'Core', elective:'Elective', lunch:'Lunch', recess:'Recess', other:'Other'};
+const DAYS = [['mon','Monday'],['tue','Tuesday'],['wed','Wednesday'],['thu','Thursday'],['fri','Friday']];
+const DAYKEYS = ['sun','mon','tue','wed','thu','fri','sat'];
+
+const B = (name,type,start,end) => ({name,type,start,end,sounds:!(type==='lunch'||type==='recess')});
+const STARTER = {
+  regular:[B('Core 1','core','08:00','09:00'),B('Core 2','core','09:05','10:05'),B('Core 3','core','10:10','11:05'),B('Core 4','core','11:10','12:10'),
+           B('Lunch','lunch','12:15','12:40'),B('Recess','recess','12:40','13:00'),B('Elective 1','elective','13:05','13:55'),B('Elective 2','elective','14:00','14:50')],
+  flex:[B('Core 1','core','08:00','08:50'),B('Core 2','core','08:55','09:45'),B('Core 3','core','10:35','11:25'),B('Core 4','core','11:30','12:20'),
+        B('Lunch','lunch','12:25','12:50'),B('Recess','recess','12:50','13:10'),B('Elective 1','elective','13:15','14:00'),B('Elective 2','elective','14:05','14:50')],
+  early:[B('Core 1','core','08:00','08:40'),B('Core 2','core','08:45','09:25'),B('Core 3','core','09:30','10:10'),B('Core 4','core','10:15','10:55'),
+         B('Lunch','lunch','11:00','11:25'),B('Recess','recess','11:25','11:40'),B('Elective 1','elective','11:45','12:15'),B('Elective 2','elective','12:20','12:50')],
+  delay:[B('Core 1','core','10:00','10:40'),B('Core 2','core','10:45','11:25'),B('Core 3','core','11:30','12:10'),B('Lunch','lunch','12:15','12:40'),
+         B('Recess','recess','12:40','12:55'),B('Core 4','core','13:00','13:40'),B('Elective 1','elective','13:45','14:15'),B('Elective 2','elective','14:20','14:50')]
+};
+const DEFAULT_SETTINGS = {
+  cleanupMin:3, voice:true,
+  startText:'{block} is starting now.',
+  cleanupText:'{min} minutes left in {block}. Time to start cleaning up.',
+  endText:'',
+  lat:36.0726, lon:-79.792
+};
+const DEFAULT_WEEK = {mon:'regular',tue:'regular',wed:'flex',thu:'regular',fri:'flex'};
+
+/* ---------- helpers ---------- */
+const $ = id => document.getElementById(id);
+const pad = n => String(n).padStart(2,'0');
+const dateKey = d => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+const parseKey = k => { const [y,m,d] = k.split('-').map(Number); return new Date(y, m-1, d); };
+const toMin = t => { const [h,m] = String(t).split(':').map(Number); return h*60+m; };
+const listOf = x => !x ? [] : Array.isArray(x) ? x.filter(Boolean) : Object.values(x);
+const niceDate = d => d.toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric'});
+function toast(msg){ const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(()=>t.classList.remove('show'), 2400); }
+function esc(s){ return String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+
+/* ---------- firebase ---------- */
+firebase.initializeApp(firebaseConfig);
+const auth = firebase.auth();
+const db = firebase.database();
+const ROOT = db.ref('bellSchedule');
+let LIVE = {};
+
+$('loginBtn').onclick = async () => {
+  $('loginErr').textContent = '';
+  try { await auth.signInWithEmailAndPassword($('email').value.trim(), $('pw').value); }
+  catch(e){ $('loginErr').textContent = e.message.replace('Firebase: ',''); }
+};
+$('pw').addEventListener('keydown', e => { if (e.key === 'Enter') $('loginBtn').click(); });
+$('logoutBtn').onclick = () => auth.signOut();
+
+let started = false;
+auth.onAuthStateChanged(user => {
+  $('login').style.display = user ? 'none' : '';
+  $('app').style.display = user ? '' : 'none';
+  $('logoutBtn').style.display = user ? '' : 'none';
+  $('who').textContent = user ? user.email : '';
+  if (user && !started){ started = true; start(); }
+});
+
+async function start(){
+  const snap = await ROOT.once('value');
+  LIVE = snap.val() || {};
+  // first run: seed sample schedules so there's something to edit
+  if (!LIVE.schedules){
+    const seed = { schedules:{}, weekdays:DEFAULT_WEEK, settings:DEFAULT_SETTINGS };
+    KEYS.forEach(k => seed.schedules[k] = { name:NAMES[k], blocks:STARTER[k] });
+    await ROOT.update(seed);
+    LIVE = Object.assign(LIVE, seed);
+    toast('Sample schedules created — edit the times on the Schedules tab');
+  }
+  cleanOldOverrides();
+  buildSchedTabs(); loadEditor('regular');
+  buildWeek(); loadSettings();
+  ROOT.on('value', s => { LIVE = s.val() || {}; renderToday(); });
+  setInterval(renderToday, 60000);
+}
+
+function cleanOldOverrides(){
+  const today = dateKey(new Date());
+  Object.keys(LIVE.overrides || {}).forEach(k => { if (k < today) ROOT.child('overrides/'+k).remove(); });
+}
+
+/* ---------- tabs ---------- */
+$('tabs').onclick = e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.tab !== 'schedules' && dirty && !confirm('You have unsaved schedule changes. Leave without saving?')) return;
+  if (b.dataset.tab !== 'schedules' && dirty){ loadEditor(editKey); }
+  document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('active', x === b));
+  document.querySelectorAll('.panel').forEach(p => p.classList.toggle('active', p.id === 'p-' + b.dataset.tab));
+};
+
+/* ---------- TODAY ---------- */
+function weekdayKey(d){
+  const wk = (LIVE.weekdays || {})[DAYKEYS[d.getDay()]];
+  return wk || (d.getDay() === 0 || d.getDay() === 6 ? 'none' : 'regular');
+}
+function effectiveKey(d){ return (LIVE.overrides || {})[dateKey(d)] || weekdayKey(d); }
+function nextSchoolDay(from){
+  const d = new Date(from);
+  for (let i = 0; i < 14; i++){ d.setDate(d.getDate()+1); if (weekdayKey(d) !== 'none') return d; }
+  d.setDate(from.getDate()+1); return d;
+}
+
+function dayCard(el, d, title){
+  const dk = dateKey(d), ov = (LIVE.overrides || {})[dk], key = effectiveKey(d);
+  const opts = [['auto', `Normal (${NAMES[weekdayKey(d)]})`], ['regular','Regular'], ['flex','Flex'], ['early','Early Release'], ['delay','2-Hour Delay'], ['none','No School']];
+  el.innerHTML = `
+    <h2>${title}</h2>
+    <div class="sub">${niceDate(d)}</div>
+    <div class="current">${NAMES[key] || key}${ov ? '<span class="tag">CHANGED</span>' : ''}</div>
+    <div class="choices">${opts.map(([k,label]) => {
+      const sel = k === 'auto' ? !ov : ov === k;
+      const special = k === 'early' || k === 'delay';
+      return `<button data-k="${k}" class="${sel?'sel':''} ${special?'special':''}">${label}</button>`;
+    }).join('')}</div>`;
+  el.querySelector('.choices').onclick = e => {
+    const b = e.target.closest('button'); if (!b) return;
+    setOverride(dk, b.dataset.k);
+  };
+}
+
+async function setOverride(dk, k){
+  try{
+    if (k === 'auto') await ROOT.child('overrides/'+dk).remove();
+    else await ROOT.child('overrides/'+dk).set(k);
+    toast(k === 'auto' ? 'Back to the normal schedule' : `${NAMES[k]} set for ${niceDate(parseKey(dk))}`);
+  } catch(e){ alert('Could not save: ' + e.message); }
+}
+
+function renderToday(){
+  const today = new Date();
+  dayCard($('dayToday'), today, 'Today');
+  dayCard($('dayNext'), nextSchoolDay(today), 'Next school day');
+  const ov = LIVE.overrides || {}, todayKey = dateKey(today);
+  const keys = Object.keys(ov).filter(k => k >= todayKey).sort();
+  $('ovList').innerHTML = keys.length ? keys.map(k => `
+    <li><b>${niceDate(parseKey(k))}</b><span>${NAMES[ov[k]] || ov[k]}</span>
+    <button class="small ghost" data-del="${k}">Remove</button></li>`).join('')
+    : '<li style="color:#888">No changes — every day follows the weekly pattern.</li>';
+}
+$('ovList').onclick = e => { const k = e.target.dataset.del; if (k) setOverride(k, 'auto'); };
+$('ovKey').innerHTML = ['early','delay','regular','flex','none'].map(k => `<option value="${k}">${NAMES[k]}</option>`).join('');
+$('ovAdd').onclick = () => {
+  const v = $('ovDate').value;
+  if (!v) return toast('Pick a date first');
+  setOverride(v, $('ovKey').value);
+};
+
+/* ---------- SCHEDULE EDITOR ---------- */
+let editKey = 'regular', rows = [], dirty = false;
+
+function buildSchedTabs(){
+  $('schedTabs').innerHTML = KEYS.map(k => `<button data-k="${k}">${NAMES[k]}</button>`).join('');
+  $('schedTabs').onclick = e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (dirty && !confirm('You have unsaved changes. Switch without saving?')) return;
+    loadEditor(b.dataset.k);
+  };
+  $('copyFrom').innerHTML = '<option value="">Copy times from…</option>' + KEYS.map(k => `<option value="${k}">${NAMES[k]}</option>`).join('');
+}
+
+function loadEditor(k){
+  editKey = k;
+  document.querySelectorAll('#schedTabs button').forEach(b => b.classList.toggle('active', b.dataset.k === k));
+  const s = (LIVE.schedules || {})[k];
+  rows = listOf(s && s.blocks).map(b => ({...b, sounds: b.sounds !== false}));
+  if (!rows.length) rows = STARTER[k].map(b => ({...b}));
+  setDirty(false); drawRows();
+}
+
+function setDirty(v){ dirty = v; $('dirty').textContent = v ? 'Unsaved changes' : ''; }
+
+function drawRows(){
+  $('rows').innerHTML = rows.map((r,i) => {
+    const len = r.start && r.end ? toMin(r.end) - toMin(r.start) : null;
+    return `<tr data-i="${i}">
+      <td><input type="text" data-f="name" value="${esc(r.name)}"></td>
+      <td><select data-f="type">${Object.entries(TYPES).map(([v,l]) => `<option value="${v}" ${r.type===v?'selected':''}>${l}</option>`).join('')}</select></td>
+      <td><input type="time" data-f="start" value="${esc(r.start)}"></td>
+      <td><input type="time" data-f="end" value="${esc(r.end)}"></td>
+      <td><span class="mins">${len !== null ? len + ' min' : ''}</span></td>
+      <td><input type="checkbox" class="chk" data-f="sounds" ${r.sounds?'checked':''}></td>
+      <td><button class="small ghost" data-del="${i}">✕</button></td>
+    </tr>`;
+  }).join('');
+  validate();
+}
+
+function validate(){
+  const msgs = [], bad = new Set();
+  const sorted = rows.map((r,i) => ({...r, i})).filter(r => r.start && r.end).sort((a,b) => toMin(a.start) - toMin(b.start));
+  rows.forEach((r,i) => {
+    if (!r.name.trim()){ msgs.push(`Row ${i+1} needs a name.`); bad.add(i); }
+    if (!r.start || !r.end){ msgs.push(`${r.name || 'Row '+(i+1)} needs a start and end time.`); bad.add(i); }
+    else if (toMin(r.end) <= toMin(r.start)){ msgs.push(`${r.name} ends before it starts.`); bad.add(i); }
+  });
+  for (let j = 1; j < sorted.length; j++){
+    if (toMin(sorted[j].start) < toMin(sorted[j-1].end)){
+      msgs.push(`${sorted[j-1].name} and ${sorted[j].name} overlap.`); bad.add(sorted[j].i); bad.add(sorted[j-1].i);
+    }
+  }
+  document.querySelectorAll('#rows tr').forEach(tr => tr.classList.toggle('bad', bad.has(+tr.dataset.i)));
+  $('schedWarn').innerHTML = msgs.map(m => `<div class="warn">⚠ ${esc(m)}</div>`).join('');
+  return msgs.length === 0;
+}
+
+$('rows').addEventListener('input', e => {
+  const tr = e.target.closest('tr'), f = e.target.dataset.f; if (!tr || !f) return;
+  const r = rows[+tr.dataset.i];
+  if (f === 'sounds') r.sounds = e.target.checked;
+  else r[f] = e.target.value;
+  if (f === 'type' && (r.type === 'lunch' || r.type === 'recess')){ r.sounds = false; tr.querySelector('[data-f=sounds]').checked = false; }
+  if (f === 'start' || f === 'end'){
+    const len = r.start && r.end ? toMin(r.end) - toMin(r.start) : '';
+    tr.querySelector('.mins').textContent = len !== '' ? len + ' min' : '';
+  }
+  setDirty(true); validate();
+});
+$('rows').addEventListener('click', e => {
+  const i = e.target.dataset.del; if (i === undefined) return;
+  rows.splice(+i, 1); setDirty(true); drawRows();
+});
+$('addRow').onclick = () => {
+  const last = rows[rows.length-1];
+  const start = last && last.end ? last.end : '08:00';
+  const endMin = toMin(start) + 45;
+  rows.push({name:'', type:'other', start, end:`${pad(Math.floor(endMin/60)%24)}:${pad(endMin%60)}`, sounds:true});
+  setDirty(true); drawRows();
+  $('rows').lastElementChild.querySelector('input').focus();
+};
+$('copyFrom').onchange = e => {
+  const k = e.target.value; e.target.value = '';
+  if (!k || k === editKey) return;
+  const src = listOf(((LIVE.schedules || {})[k] || {}).blocks);
+  if (!src.length) return toast('That schedule is empty');
+  if (!confirm(`Replace ${NAMES[editKey]} with a copy of ${NAMES[k]}?`)) return;
+  rows = src.map(b => ({...b, sounds: b.sounds !== false})); setDirty(true); drawRows();
+};
+$('saveSched').onclick = async () => {
+  if (!validate()) return toast('Fix the highlighted rows first');
+  const blocks = rows.map(r => ({name:r.name.trim(), type:r.type, start:r.start, end:r.end, sounds:!!r.sounds}))
+                     .sort((a,b) => toMin(a.start) - toMin(b.start));
+  try{
+    await ROOT.child('schedules/'+editKey).set({ name:NAMES[editKey], blocks });
+    rows = blocks.map(b => ({...b})); drawRows(); setDirty(false);
+    toast(`${NAMES[editKey]} schedule saved`);
+  } catch(e){ alert('Could not save: ' + e.message); }
+};
+window.addEventListener('beforeunload', e => { if (dirty){ e.preventDefault(); e.returnValue = ''; } });
+
+/* ---------- WEEK ---------- */
+function buildWeek(){
+  const wk = Object.assign({}, DEFAULT_WEEK, LIVE.weekdays || {});
+  $('weekGrid').innerHTML = DAYS.map(([k,label]) => `
+    <div><b>${label}</b><select data-day="${k}">
+      ${['regular','flex','none'].map(v => `<option value="${v}" ${wk[k]===v?'selected':''}>${NAMES[v]}</option>`).join('')}
+    </select></div>`).join('');
+}
+$('saveWeek').onclick = async () => {
+  const wk = {sat:'none', sun:'none'};
+  document.querySelectorAll('#weekGrid select').forEach(s => wk[s.dataset.day] = s.value);
+  try { await ROOT.child('weekdays').set(wk); toast('Weekly pattern saved'); }
+  catch(e){ alert('Could not save: ' + e.message); }
+};
+
+/* ---------- SETTINGS ---------- */
+function loadSettings(){
+  const s = Object.assign({}, DEFAULT_SETTINGS, LIVE.settings || {});
+  $('sCleanup').value = s.cleanupMin; $('sVoice').checked = !!s.voice;
+  $('sStart').value = s.startText; $('sClean').value = s.cleanupText; $('sEnd').value = s.endText;
+  $('sLat').value = s.lat; $('sLon').value = s.lon;
+}
+$('saveSettings').onclick = async () => {
+  const s = {
+    cleanupMin: Math.max(0, Math.min(15, parseInt($('sCleanup').value) || 0)),
+    voice: $('sVoice').checked,
+    startText: $('sStart').value.trim(), cleanupText: $('sClean').value.trim(), endText: $('sEnd').value.trim(),
+    lat: parseFloat($('sLat').value) || DEFAULT_SETTINGS.lat, lon: parseFloat($('sLon').value) || DEFAULT_SETTINGS.lon
+  };
+  try { await ROOT.child('settings').set(s); toast('Settings saved'); }
+  catch(e){ alert('Could not save: ' + e.message); }
+};
+</script>
+</body>
+</html>
