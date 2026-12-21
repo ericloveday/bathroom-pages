@@ -1989,9 +1989,16 @@ function bellToday(d){
   const B=BELL.data; if(!B || !B.schedules) return null;
   const dk=`${d.getFullYear()}-${bPad(d.getMonth()+1)}-${bPad(d.getDate())}`;
   const key=(B.overrides||{})[dk] || (B.weekdays||{})[BDAYS[d.getDay()]] || (d.getDay()%6===0 ? 'none' : 'regular');
+  const labels=(B.electives||{})[BDAYS[d.getDay()]]||{};
   const blocks = key==='none' ? [] : bList((B.schedules[key]||{}).blocks)
-    .filter(b=>b.name && b.start && b.end).sort((a,b)=>bSec(a.start)-bSec(b.start));
+    .filter(b=>b.name && b.start && b.end).map(b=>withElectiveName(b, labels))
+    .sort((a,b)=>bSec(a.start)-bSec(b.start));
   return {dk, key, blocks};
+}
+// "Elective 1" becomes that day's name from the Weekly Pattern (Robotics, Coding, Planning...)
+function withElectiveName(b, labels){
+  const lab=String(labels[blockKey(b.name)]||'').trim();
+  return lab ? Object.assign({}, b, {name:lab, slot:b.name}) : b;
 }
 function bellNow(){
   const d=new Date(), sch=bellToday(d); if(!sch) return null;
@@ -2053,9 +2060,15 @@ function renderAutoBadge(){
 }
 function bellBlockNames(){
   const B=BELL.data; if(!B || !B.schedules) return [];
-  const seen=new Map();
+  const seen=new Map(), named=new Set();
+  // elective slots that have a name on any day are listed by those names instead (Robotics, Coding, Planning)
+  Object.values(B.electives||{}).forEach(day=>Object.entries(day||{}).forEach(([slot,lab])=>{
+    if(!String(lab).trim()) return; named.add(slot);
+    if(!seen.has(blockKey(lab))) seen.set(blockKey(lab), {name:String(lab).trim()});
+  }));
   ['regular','flex','early','delay',...Object.keys(B.schedules)].forEach(k=>
-    bList((B.schedules[k]||{}).blocks).forEach(b=>{ if(b && b.name && !seen.has(blockKey(b.name))) seen.set(blockKey(b.name), b); }));
+    bList((B.schedules[k]||{}).blocks).forEach(b=>{
+      if(b && b.name && !named.has(blockKey(b.name)) && !seen.has(blockKey(b.name))) seen.set(blockKey(b.name), b); }));
   return [...seen.values()];
 }
 function autoCard(){
