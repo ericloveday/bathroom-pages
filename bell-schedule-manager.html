@@ -184,6 +184,17 @@
       </div>
     </div>
     <div class="card">
+      <h2>Reminders</h2>
+      <div class="sub">Spoken reminders that don't need a bell, like "Take attendance." Each one plays a soft chime, reads your text, and shows a banner on the bar.
+        They only run on school days. Use <b>{block}</b> in the text for the class name.</div>
+      <div id="remRows"></div>
+      <div class="toolbar">
+        <button class="small" id="addRem">+ Add reminder</button>
+        <div class="spacer"></div>
+        <button class="primary" id="saveRem">Save reminders</button>
+      </div>
+    </div>
+    <div class="card">
       <h2>Weather location</h2>
       <div class="sub">Preset to Greensboro, NC.</div>
       <div class="row">
@@ -284,7 +295,7 @@ async function start(){
   }
   cleanOldOverrides();
   buildSchedTabs(); loadEditor('regular');
-  buildWeek(); loadSettings();
+  buildWeek(); loadSettings(); loadReminders();
   ROOT.on('value', s => { LIVE = s.val() || {}; renderToday(); });
   setInterval(renderToday, 60000);
 }
@@ -511,6 +522,57 @@ function fillElectives(onDays, offDays){
   });
   toast('Filled in. Check the boxes, then Save.');
 }
+
+/* ---------- REMINDERS ---------- */
+let rems = [];
+function remBlockOptions(){
+  const names = [];
+  const add = n => { n = String(n||'').trim(); if (n && !names.some(x => x.toLowerCase() === n.toLowerCase())) names.push(n); };
+  KEYS.forEach(k => listOf(((LIVE.schedules||{})[k]||{}).blocks).forEach(b => b && b.type !== 'elective' && add(b.name)));
+  Object.values(LIVE.electives||{}).forEach(day => Object.values(day||{}).forEach(add));
+  electiveSlots().forEach(add);
+  return [['*core','Every Core'], ['*class','Every class (Cores + electives)'], ...names.map(n => [n, n])];
+}
+function loadReminders(){ rems = listOf(LIVE.reminders).map(r => ({...r})); drawRems(); }
+function drawRems(){
+  const opts = remBlockOptions();
+  $('remRows').innerHTML = rems.length ? rems.map((r,i) => `
+    <div class="row" data-i="${i}" style="padding:8px 0;border-bottom:1px solid var(--line)">
+      <input type="text" data-f="text" value="${esc(r.text)}" placeholder="What should it say?" style="flex:2;min-width:200px">
+      <select data-f="mode">
+        <option value="after" ${r.mode==='after'?'selected':''}>minutes after start of</option>
+        <option value="before" ${r.mode==='before'?'selected':''}>minutes before end of</option>
+        <option value="at" ${r.mode==='at'?'selected':''}>at a set time</option>
+      </select>
+      ${r.mode === 'at'
+        ? `<input type="time" data-f="time" value="${esc(r.time||'')}">`
+        : `<input type="number" data-f="min" min="0" max="120" value="${Number(r.min)||0}" style="width:70px">
+           <select data-f="block">${opts.map(([v,l]) => `<option value="${esc(v)}" ${r.block===v?'selected':''}>${esc(l)}</option>`).join('')}</select>`}
+      <button class="small ghost" data-act="test" title="Hear it">🔊</button>
+      <button class="small ghost" data-act="del">✕</button>
+    </div>`).join('') : '<div class="sub" style="margin:0">No reminders yet.</div>';
+}
+$('remRows').addEventListener('input', e => {
+  const row = e.target.closest('[data-i]'), f = e.target.dataset.f; if (!row || !f) return;
+  const r = rems[+row.dataset.i];
+  r[f] = f === 'min' ? Number(e.target.value) : e.target.value;
+  if (f === 'mode') drawRems();
+});
+$('remRows').addEventListener('click', e => {
+  const row = e.target.closest('[data-i]'), act = e.target.dataset.act; if (!row || !act) return;
+  const r = rems[+row.dataset.i];
+  if (act === 'del'){ rems.splice(+row.dataset.i, 1); drawRems(); }
+  if (act === 'test' && 'speechSynthesis' in window && r.text) speechSynthesis.speak(new SpeechSynthesisUtterance(r.text.replaceAll('{block}', 'Core 1')));
+});
+$('addRem').onclick = () => { rems.push({text:'', mode:'after', min:5, block:'*core', time:''}); drawRems(); };
+$('saveRem').onclick = async () => {
+  const clean = rems.filter(r => String(r.text||'').trim()).map(r => r.mode === 'at'
+    ? {text:r.text.trim(), mode:'at', time:r.time||''}
+    : {text:r.text.trim(), mode:r.mode, min:Math.max(0, Number(r.min)||0), block:r.block || '*core'});
+  if (clean.some(r => r.mode === 'at' && !r.time)) return toast('Pick a time for each "at a set time" reminder');
+  try { await ROOT.child('reminders').set(clean); rems = clean.map(r => ({...r})); drawRems(); toast('Reminders saved'); }
+  catch(e){ alert('Could not save: ' + e.message); }
+};
 
 /* ---------- SETTINGS ---------- */
 function loadSettings(){
