@@ -244,6 +244,7 @@
       <button class="tab" data-view="report">Report</button>
       <button class="tab" data-view="setup">Setup</button>
     </nav>
+    <button class="signout hidden" id="edgeBtn" title="Open this app in Microsoft Edge (natural voices)">Open in Edge</button>
     <button class="signout hidden" id="popBtn" title="Open a small window that floats on top of everything">⧉ Pop out</button>
     <button class="signout hidden" id="signoutBtn">Sign out</button>
   </header>
@@ -393,6 +394,7 @@ function start(uid){
   $('#tabs').classList.remove('hidden');
   if(!IS_DEMO) $('#signoutBtn').classList.remove('hidden');
   $('#popBtn').classList.remove('hidden'); $('#popBtn').onclick = openMini;
+  setupEdge();
   if(location.hash==='#popout' && window.self===window.top) showPopPrompt();
   if(IS_DEMO) seedDemo();
 
@@ -1466,6 +1468,40 @@ function updateTimers(){
 }
 function renderTimer(){
   const el=$('#view-timer'); el.innerHTML = timerHTML('main'); bindTimer(el); updateTimers();
+}
+
+
+/* ================= OPEN IN EDGE =================
+   Browsers need a click before a page can launch another program, so this is one click, not automatic.
+   The microsoft-edge: link tells Windows to open the address in Edge. */
+const isEdge = /Edg\//.test(navigator.userAgent);
+const isWindows = /Windows/i.test(navigator.userAgent);
+function edgeTargetUrl(){
+  if(window.self===window.top) return location.href.split('#')[0];
+  return (S.settings.directUrl||'').trim();
+}
+function openInEdge(){
+  const url = edgeTargetUrl();
+  if(!url){ setView('setup'); toast('Add this app\'s direct link in Setup → Floating mini window first.');
+    setTimeout(()=>{ const c=$('#miniCard'); if(c) c.scrollIntoView({behavior:'smooth'}); },150); return; }
+  const target = 'microsoft-edge:' + url;
+  if(window.self===window.top) location.href = target;
+  else window.open(target, '_blank');   // inside Google Sites the embed can't navigate itself away
+  // If Chrome asks "Open Microsoft Edge?", check "Always allow" so it won't ask next time.
+}
+function setupEdge(){
+  if(isEdge || !isWindows || MODE!=='teacher') return;
+  const b=$('#edgeBtn'); b.classList.remove('hidden'); b.onclick=openInEdge;
+  let dismissed=false; try{ dismissed = sessionStorage.getItem('cpEdgeNo')==='1'; }catch(e){}
+  if(dismissed || $('#edgeBanner')) return;
+  const bar=document.createElement('div'); bar.id='edgeBanner'; bar.className='demo-banner';
+  bar.style.cssText='background:#e8f1fb;color:#1d4f86;display:flex;gap:10px;align-items:center;justify-content:center;flex-wrap:wrap';
+  bar.innerHTML=`<span>Class Points works best in <b>Microsoft Edge</b> (natural voices).</span>
+    <button class="btn" id="edgeGo" style="padding:4px 12px">Open in Edge</button>
+    <a href="#" id="edgeNo" style="color:#1d4f86;font-size:12px">Stay in this browser</a>`;
+  $('header').after(bar);
+  $('#edgeGo').onclick = openInEdge;
+  $('#edgeNo').onclick = e => { e.preventDefault(); try{ sessionStorage.setItem('cpEdgeNo','1'); }catch(x){} bar.remove(); };
 }
 
 /* ----- Student page (MODE = "student") ----- */
