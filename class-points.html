@@ -135,6 +135,13 @@
   .stage-name { font-family:'Fredoka','Montserrat',sans-serif; font-weight:700; paint-order:stroke; stroke-linejoin:round; }
   .anim .nm { transform-box:fill-box; transform-origin:center; animation:rvPop .7s cubic-bezier(.2,1.6,.4,1) both; }
   .anim.an-bounce .nm { animation:rvBounce 1.2s ease-out both; }
+  .anim .bg .ln { stroke-dasharray:1; stroke-dashoffset:1; animation:rvDraw 1s ease forwards; }
+  .anim .bg .ic { transform-box:fill-box; transform-origin:center; animation:rvStar .55s cubic-bezier(.2,1.8,.4,1) both; }
+  .nm { filter:drop-shadow(0 4px 4px rgba(0,0,0,.14)); }
+  .bgpick { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:8px; }
+  .bgbtn { border:2.5px solid var(--line); background:#fff; border-radius:12px; padding:5px; font-weight:700; font-size:13px; }
+  .bgbtn.on { border-color:#111; }
+  .bgbtn svg { width:100%; height:auto; aspect-ratio:5/3; display:block; border-radius:8px; margin-bottom:4px; }
   .anim .drawin { stroke-dasharray:1; stroke-dashoffset:1; animation:rvDraw .9s ease forwards; }
   .anim .popin { transform-box:fill-box; transform-origin:center; animation:rvStar .55s cubic-bezier(.2,1.8,.4,1) both; }
   .anim.an-float .popin { animation:rvStar .55s cubic-bezier(.2,1.8,.4,1) both, rvFloat 2.2s ease-in-out .8s infinite alternate; }
@@ -239,13 +246,20 @@
 <div id="reveal" class="hidden"></div>
 <div id="editor" class="hidden"></div>
 <div id="printArea"></div>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <filter id="cpChalk" filterUnits="userSpaceOnUse" x="0" y="0" width="1000" height="600">
+    <feTurbulence type="fractalNoise" baseFrequency="1.1" numOctaves="1" seed="3" result="n"/>
+    <feColorMatrix in="n" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -1.7 1.55" result="m"/>
+    <feComposite in="SourceGraphic" in2="m" operator="in" result="c"/>
+    <feDisplacementMap in="c" in2="n" scale="3"/>
+  </filter></defs></svg>
 
 <script>
 /* ============================================================
    1) PASTE YOUR FIREBASE CONFIG HERE (same one your other tools use).
       Leave apiKey empty to run in demo mode.
    ============================================================ */
-const firebaseConfig = {
+const FIREBASE_CONFIG = {
   apiKey: "AIzaSyBsja7ruNaLkTDTxyga9qd9TZG2Zz5AjHA",
   authDomain: "bathroom-check-out.firebaseapp.com",
   databaseURL: "https://bathroom-check-out-default-rtdb.firebaseio.com",
@@ -451,6 +465,47 @@ function spokenName(sid){
 }
 const speechOn = () => S.settings.speak !== false;
 
+/* ---------------- Sound effects (made in the browser with Web Audio; no files needed) ---------------- */
+// Each sound is a list of notes: f = pitch (Hz), f2 = slide-to pitch, t = start (s), d = length (s), w = wave, v = loudness
+const SFX = {
+  pos: {
+    chime:   {label:'🔔 Chime',    notes:[{f:784,t:0,d:.4,w:'triangle'},{f:1047,t:.09,d:.4,w:'triangle'},{f:1319,t:.18,d:.6,w:'triangle'}]},
+    coin:    {label:'🪙 Coin',     notes:[{f:988,t:0,d:.09,w:'square',v:.35},{f:1319,t:.08,d:.4,w:'square',v:.35}]},
+    sparkle: {label:'✨ Sparkle',  notes:[1047,1319,1568,2093,2637].map((f,i)=>({f,t:i*.05,d:.3,w:'sine',v:.7}))},
+    levelup: {label:'🎮 Level up', notes:[523,659,784,1047].map((f,i)=>({f,t:i*.08,d:i===3?.35:.1,w:'square',v:.3}))},
+    pop:     {label:'🫧 Pop',      notes:[{f:600,f2:1400,t:0,d:.12,w:'sine'},{f:900,f2:1800,t:.1,d:.14,w:'sine',v:.6}]}
+  },
+  neg: {
+    boop:    {label:'🔽 Gentle boop', notes:[{f:440,f2:330,t:0,d:.18,w:'sine'},{f:330,f2:247,t:.16,d:.3,w:'sine'}]},
+    bonk:    {label:'🥁 Bonk',        notes:[{f:220,f2:90,t:0,d:.28,w:'triangle'}]},
+    womp:    {label:'🎺 Womp womp',   notes:[{f:392,f2:380,t:0,d:.28,w:'sawtooth',v:.35},{f:370,f2:358,t:.3,d:.28,w:'sawtooth',v:.35},{f:349,f2:262,t:.6,d:.7,w:'sawtooth',v:.35}]},
+    buzz:    {label:'📟 Soft buzz',   notes:[{f:150,t:0,d:.32,w:'sawtooth',v:.3},{f:146,t:0,d:.32,w:'square',v:.15}]},
+    uhoh:    {label:'😬 Uh-oh',       notes:[{f:523,t:0,d:.16,w:'triangle'},{f:392,t:.2,d:.32,w:'triangle'}]}
+  }
+};
+let audioCtx = null;
+function playSfx(kind, name, volOverride){
+  const set = SFX[kind]; const sfx = set[name] || Object.values(set)[0];
+  try{
+    const C = window.AudioContext || window.webkitAudioContext; if(!C) return;
+    audioCtx = audioCtx || new C(); if(audioCtx.state==='suspended') audioCtx.resume();
+    const ctx = audioCtx, now = ctx.currentTime + 0.02;
+    const vol = volOverride != null ? volOverride : (S.settings.sfxVol != null ? Number(S.settings.sfxVol) : 0.7);
+    const master = ctx.createGain(); master.gain.value = 0.45 * vol;
+    const lp = ctx.createBiquadFilter(); lp.type='lowpass'; lp.frequency.value = 3200;   // takes the harsh edge off
+    master.connect(lp); lp.connect(ctx.destination);
+    sfx.notes.forEach(n=>{
+      const o = ctx.createOscillator(), g = ctx.createGain(), t0 = now + n.t;
+      o.type = n.w || 'sine'; o.frequency.setValueAtTime(n.f, t0);
+      if(n.f2) o.frequency.exponentialRampToValueAtTime(n.f2, t0 + n.d);
+      g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(n.v || 1, t0 + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + n.d);
+      o.connect(g); g.connect(master); o.start(t0); o.stop(t0 + n.d + 0.05);
+    });
+  }catch(e){ /* no sound support: stay quiet */ }
+}
+const sfxOn = () => S.settings.sfx !== false;
+
 /* ---------------- Awarding points ---------------- */
 function award(sids, beh){
   if(!S.cid || !sids.length) return;
@@ -465,9 +520,22 @@ function award(sids, beh){
   const names=displayNames(activeStudents());
   const who = sids.length===1 ? names[sids[0]] : `${sids.length} students`;
   toast(`${beh.e||''} ${esc(who)}: ${signed(Number(beh.p)||0)} (${esc(beh.l)})`, true);
+  const pts = Number(beh.p)||0;
+  let played = false;
+  if(sfxOn()){
+    // Picker answers follow their own rule, whatever they're worth in points
+    // (so an incorrect answer that still earns +1 "for trying" never plays the happy sound)
+    let kind = null;
+    if(beh.id==='_correct') kind = 'pos';
+    else if(beh.id==='_incorrect') kind = S.settings.sfxIncorrect ? 'neg' : null;
+    else if(pts > 0) kind = 'pos';
+    else if(pts < 0) kind = 'neg';
+    if(kind){ playSfx(kind, kind==='pos' ? S.settings.sfxPos : S.settings.sfxNeg); played = true; }
+  }
   if(S.settings.speakAwards && speechOn() && beh.id!=='_correct' && beh.id!=='_incorrect'){
-    const p=Number(beh.p)||0, amt=`${p<0?'minus':'plus'} ${Math.abs(p)}`;
-    speak(`${sids.length===1 ? spokenName(sids[0]) : 'Everyone'}, ${amt}, ${beh.l}`);
+    const amt=`${pts<0?'minus':'plus'} ${Math.abs(pts)}`;
+    const line=`${sids.length===1 ? spokenName(sids[0]) : 'Everyone'}, ${amt}, ${beh.l}`;
+    played ? setTimeout(()=>speak(line), 650) : speak(line);
   }
   return keys;
 }
@@ -671,6 +739,13 @@ const ANIMS = [['confetti','🎉 Confetti'],['sparkle','✨ Sparkle'],['bounce',
 const SVGNS = 'http://www.w3.org/2000/svg';
 
 function parseDesign(raw){ try{ const d = typeof raw==='string' ? JSON.parse(raw) : raw; return d && typeof d==='object' ? d : null; }catch(e){ return null; } }
+// What an undecorated student gets on the reveal (Setup → Picker → "Students without a design")
+function undecoratedDesign(sid){
+  const pick = S.settings.defaultBg || 'random';
+  if(pick==='classic') return defaultDesign(sid);
+  const p = PRESET_BY_ID[pick==='random' ? randomPresetId() : pick] || PRESETS[0];
+  return {c:p.c, bg:p.id, an:'pop', dr:[], st:[]};
+}
 function defaultDesign(sid){ return {c: shade(colorFor(sid||'x'), -0.22), an:'confetti', dr:[], st:[]}; }
 
 // Size the name so it fills the stage width, whatever its length
@@ -685,17 +760,148 @@ function nameFS(name){
   }
   const t=measSvg.firstChild; t.textContent=name;
   let w=0; try{ w=t.getComputedTextLength(); }catch(e){}
-  return fsCache[name] = Math.min(290, 100*800/(w || name.length*58));
+  return fsCache[name] = Math.min(225, 100*640/(w || name.length*58));
 }
 if(document.fonts) document.fonts.ready.then(()=>{ fsCache={}; if(ED) renderEdStage(); });
 
 const pathFromPts = p => { const a=p.trim().split(' '); return 'M'+a[0]+(a.length>1 ? ' L'+a.slice(1).join(' L') : ' l0.1,0'); };
 
 // Inner SVG markup for a design. o.anim = play entrance animations; o.sel = selected sticker index (editor)
+/* ----- Preset backgrounds (original line art on the 1000 x 600 stage) ----- */
+const PC = {y:'#e9a72f', p:'#de6f93', t:'#6cbcb0', v:'#8c80c4', o:'#e8975e', r:'#e86d6d', b:'#5fa8d3', g:'#7fbf8a', br:'#c49a7a', lb:'#9cc6e6'};
+// Small icons drawn in a 40x40 box centered on 0,0
+const ICONS = {
+  star: c => { const p=[]; for(let i=0;i<10;i++){ const r=i%2?8.5:19, a=Math.PI/5*i-Math.PI/2; p.push((r*Math.cos(a)).toFixed(1)+','+(1+r*Math.sin(a)).toFixed(1)); }
+    return `<polygon points="${p.join(' ')}" fill="${shade(c,.8)}" stroke="${c}" stroke-width="3" stroke-linejoin="round"/>`; },
+  heart: c => `<path d="M0,14 C-22,0 -20,-16 -8,-16 C-3,-16 0,-12 0,-9 C0,-12 3,-16 8,-16 C20,-16 22,0 0,14 Z" fill="${shade(c,.8)}" stroke="${c}" stroke-width="3" stroke-linejoin="round"/>`,
+  apple: c => `<path d="M0,-8 C-6,-14 -18,-12 -18,0 C-18,12 -8,18 0,15 C8,18 18,12 18,0 C18,-12 6,-14 0,-8 Z" fill="${shade(c,.75)}" stroke="${c}" stroke-width="3"/>
+    <path d="M0,-8 L2,-17" stroke="${c}" stroke-width="3" stroke-linecap="round"/><path d="M3,-14 C8,-20 14,-17 12,-13 C8,-11 5,-12 3,-14Z" fill="${shade(PC.g,.6)}" stroke="${PC.g}" stroke-width="2"/>`,
+  flower: c => [0,72,144,216,288].map(a=>`<circle cx="${(9*Math.cos(a*Math.PI/180)).toFixed(1)}" cy="${(9*Math.sin(a*Math.PI/180)).toFixed(1)}" r="7" fill="${shade(c,.8)}" stroke="${c}" stroke-width="2.5"/>`).join('')+`<circle r="4.5" fill="${shade(PC.y,.5)}" stroke="${PC.y}" stroke-width="2"/>`,
+  flame: c => `<path d="M0,18 C-12,18 -16,6 -10,-4 C-8,2 -5,3 -4,0 C-6,-8 -2,-16 4,-20 C3,-12 10,-8 12,0 C14,8 10,18 0,18 Z" fill="${shade(c,.75)}" stroke="${c}" stroke-width="3" stroke-linejoin="round"/>
+    <path d="M0,14 C-5,14 -7,8 -4,3 C-3,6 -1,6 0,3 C1,8 5,9 4,12 C3,14 2,14 0,14Z" fill="#fff" stroke="${c}" stroke-width="2"/>`,
+  leaf: c => `<path d="M-16,10 C-14,-8 2,-16 16,-14 C14,2 4,14 -16,10 Z" fill="${shade(c,.8)}" stroke="${c}" stroke-width="3" stroke-linejoin="round"/>
+    <path d="M-14,9 L9,-8 M-4,1 L-4,-6 M2,-3 L7,0" stroke="${c}" stroke-width="2" stroke-linecap="round" fill="none"/>`,
+  cat: c => `<path d="M-16,-2 L-16,-20 L-6,-12 L6,-12 L16,-20 L16,-2 C16,10 8,15 0,15 C-8,15 -16,10 -16,-2 Z" fill="${shade(c,.82)}" stroke="${c}" stroke-width="3" stroke-linejoin="round"/>
+    <circle cx="-6" cy="-1" r="2" fill="${c}"/><circle cx="6" cy="-1" r="2" fill="${c}"/><path d="M-2,4 L2,4 L0,6.5Z" fill="${c}"/>
+    <path d="M0,6.5 C-1,9 -4,9 -5,8 M0,6.5 C1,9 4,9 5,8 M-9,5 L-21,3 M-9,8 L-20,10 M9,5 L21,3 M9,8 L20,10" stroke="${c}" stroke-width="1.8" fill="none" stroke-linecap="round"/>`,
+  dog: c => `<path d="M-11,-13 C-5,-18 5,-18 11,-13 C15,-7 15,7 10,13 C6,17 -6,17 -10,13 C-15,7 -15,-7 -11,-13 Z" fill="${shade(c,.8)}" stroke="${c}" stroke-width="3"/>
+    <path d="M-11,-13 C-21,-11 -22,5 -16,8 C-13,3 -13,-5 -11,-13 Z M11,-13 C21,-11 22,5 16,8 C13,3 13,-5 11,-13 Z" fill="${shade(c,.55)}" stroke="${c}" stroke-width="2.5"/>
+    <circle cx="-5" cy="-2" r="2" fill="${c}"/><circle cx="5" cy="-2" r="2" fill="${c}"/><ellipse cx="0" cy="5" rx="3.2" ry="2.4" fill="${c}"/>
+    <path d="M0,7 L0,10 M-4,10 C-2,12 2,12 4,10" stroke="${c}" stroke-width="1.8" fill="none" stroke-linecap="round"/>`,
+  football: c => `<ellipse rx="20" ry="11" fill="${shade(c,.8)}" stroke="${c}" stroke-width="3"/><path d="M-9,0 L9,0 M-5,-3 L-5,3 M-1,-3 L-1,3 M3,-3 L3,3 M7,-3 L7,3 M-14,-6 C-12,-2 -12,2 -14,6 M14,-6 C12,-2 12,2 14,6" stroke="${c}" stroke-width="2" fill="none" stroke-linecap="round"/>`,
+  controller: c => `<path d="M-20,-5 C-20,-12 -14,-12 -10,-10 L10,-10 C14,-12 20,-12 20,-5 L22,8 C22,14 16,14 12,8 L8,4 L-8,4 L-12,8 C-16,14 -22,14 -22,8 Z" fill="${shade(c,.82)}" stroke="${c}" stroke-width="3" stroke-linejoin="round"/>
+    <path d="M-15,-3 h7 M-11.5,-6.5 v7" stroke="${c}" stroke-width="2.5" stroke-linecap="round"/><circle cx="10" cy="-4" r="2" fill="${c}"/><circle cx="14" cy="0" r="2" fill="${c}"/>`,
+  cloud: c => `<path d="M-30,10 C-38,10 -39,-1 -30,-3 C-31,-14 -17,-17 -12,-9 C-8,-19 10,-19 12,-8 C20,-13 31,-6 27,2 C35,3 34,12 25,10 Z" fill="${shade(c,.85)}" stroke="${c}" stroke-width="3" stroke-linejoin="round"/>`,
+  sun: c => `<circle r="12" fill="none" stroke="${c}" stroke-width="3"/>` + [0,45,90,135,180,225,270,315].map(a=>{ const r=a*Math.PI/180;
+    return `<path d="M${(17*Math.cos(r)).toFixed(1)},${(17*Math.sin(r)).toFixed(1)} L${(24*Math.cos(r)).toFixed(1)},${(24*Math.sin(r)).toFixed(1)}" stroke="${c}" stroke-width="3" stroke-linecap="round"/>`; }).join(''),
+  flask: c => `<path d="M-6,-20 L-6,-6 L-18,15 C-20,20 -18,22 -14,22 L14,22 C18,22 20,20 18,15 L6,-6 L6,-20 M-9,-20 L9,-20" fill="${shade(c,.88)}" stroke="${c}" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M-14,10 C-8,7 -2,13 4,10 C9,8 12,10 14,10 L17,17 C18,20 16,20 14,20 L-14,20 C-16,20 -18,20 -17,17 Z" fill="${shade(c,.55)}"/><circle cx="-3" cy="4" r="2" fill="none" stroke="${c}" stroke-width="1.5"/><circle cx="3" cy="-1" r="1.5" fill="none" stroke="${c}" stroke-width="1.5"/>`,
+  atom: c => [0,60,120].map(a=>`<ellipse rx="20" ry="7" transform="rotate(${a})" fill="none" stroke="${c}" stroke-width="2.5"/>`).join('')+`<circle r="3.5" fill="${c}"/>`,
+  bubble: c => `<circle r="12" fill="${shade(c,.9)}" stroke="${c}" stroke-width="2.5"/><path d="M-6,-3 C-5,-6 -3,-7 -1,-8" stroke="${c}" stroke-width="2" fill="none" stroke-linecap="round"/>`
+};
+function artBuilder(anim){
+  let out='', n=0;
+  const delay = () => anim ? ` style="animation-delay:${(0.08+Math.min(n++,30)*0.05).toFixed(2)}s"` : '';
+  return {
+    ln(d, c, w=6, chalk=false){ out += `<path class="ln" pathLength="1" d="${d}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"${chalk?' filter="url(#cpChalk)"':''}${delay()}/>`; },
+    ic(type, x, y, size, c, rot=0){ out += `<g transform="translate(${x} ${y}) rotate(${rot}) scale(${(size*1.5/40).toFixed(3)})"><g class="ic"${delay()}>${ICONS[type](c)}</g></g>`; },
+    get html(){ return out; }
+  };
+}
+const wave = (x, y0, y1, amp, step=110) => { let d=`M${x},${y0}`, y=y0, s=1; while(y<y1){ d+=` Q${x+amp*s},${y+step/2} ${x},${y+step}`; y+=step; s=-s; } return d; };
+const ell = (cx, cy, rx, ry) => `M${cx-rx},${cy} a${rx},${ry} 0 1 0 ${2*rx},0 a${rx},${ry} 0 1 0 ${-2*rx},0`;
+const PRESETS = [
+  {id:'streamers', label:'Streamers', c:'#cf9a52', art:B=>{
+    [[110,PC.y],[180,PC.p],[250,PC.t],[750,PC.v],[820,PC.o],[890,PC.y]].forEach(([x,c],i)=>B.ln(wave(x,40+(i%2)*20,520+(i%3)*20,i%2?-32:32),c,8));
+    [[350,80,34,PC.o],[200,160,30,PC.y],[160,500,28,PC.t],[680,150,30,PC.p],[800,520,30,PC.v]].forEach(a=>B.ic('star',...a));
+  }},
+  {id:'starpower', label:'Star Power', c:'#9d86bd', art:B=>{
+    B.ln('M60,225 Q150,105 300,92',PC.y,11); B.ln('M95,240 Q175,135 300,112',PC.p,6); B.ln('M125,258 Q200,160 298,130',PC.b,5);
+    B.ic('star',318,98,52,PC.y,8);
+    B.ln('M865,40 A78,68 0 1 1 790,165',PC.b,6); B.ic('star',835,112,36,PC.v);
+    B.ln('M80,560 Q500,530 910,470',PC.p,5);
+  }},
+  {id:'nature', label:'Nature', c:'#77a985', art:B=>{
+    B.ln('M55,175 L75,118 L118,92 L168,108 L200,88 L238,128 L222,176 L170,192 L120,184 L78,198 Z',PC.g,7);
+    B.ln('M128,192 L134,470',PC.br,9,true); B.ln('M162,192 L152,470',PC.br,9,true); B.ln('M138,270 L156,220',PC.br,6,true);
+    B.ln('M30,555 Q120,515 235,540',PC.g,6); B.ln('M300,565 Q620,545 930,525',PC.g,7,true);
+    B.ic('cloud',500,80,62,PC.lb); B.ic('leaf',300,130,38,PC.g,-15); B.ic('leaf',700,120,38,PC.t,10); B.ic('leaf',860,200,32,PC.g,30);
+    B.ic('flower',240,545,32,PC.p); B.ic('flower',880,470,28,PC.y);
+  }},
+  {id:'gameon', label:'Game On', c:'#7397c4', art:B=>{
+    B.ln('M330,175 L308,60 L410,122 L500,40 L590,122 L692,60 L670,175 Z',PC.y,8); B.ln('M335,148 L665,148',PC.y,6);
+    B.ln('M500,105 L516,122 L500,139 L484,122 Z',PC.v,5);
+    B.ic('controller',140,170,62,PC.b,-10); B.ic('controller',870,140,44,PC.t,12);
+    [[200,PC.t],[440,PC.v],[680,PC.b]].forEach(([x,c],i)=>B.ln(`M${x},${515+i%2*20} h28 v-14 h28 v14 h28 v26 h-28 v14 h-28 v-14 h-28 z`,c,6));
+  }},
+  {id:'champions', label:'Champions', c:'#c95f5f', art:B=>{
+    B.ln('M440,55 L560,55 L555,115 C550,148 525,162 500,162 C475,162 450,148 445,115 Z',PC.y,7);
+    B.ln('M442,72 C398,72 398,130 455,134',PC.y,6); B.ln('M558,72 C602,72 602,130 545,134',PC.y,6);
+    B.ln('M500,162 L500,188 M470,190 L530,190 L540,206 L460,206 Z',PC.y,6); B.ln('M465,70 C460,95 465,115 475,130',shade(PC.y,.4),4);
+    B.ic('star',380,60,26,PC.y); B.ic('star',622,70,26,PC.y); B.ic('star',400,150,22,PC.y); B.ic('star',600,148,22,PC.y);
+    B.ic('football',140,160,56,PC.r,-25); B.ic('football',865,160,56,PC.b,25);
+    B.ln('M90,470 h820 v110 h-820 z',PC.g,5,true); B.ln(ell(500,525,62,40)+' M500,470 v110',PC.g,5);
+    B.ln('M120,470 v-58 h70 v58',PC.b,6); B.ln('M810,470 v-58 h70 v58',PC.b,6);
+  }},
+  {id:'fire', label:'Fire', c:'#d1b04f', art:B=>{
+    B.ln('M330,565 L680,490',PC.br,16,true); B.ln('M330,490 L680,565',PC.br,16,true);
+    B.ln('M385,475 L410,380 L452,440 L482,320 L522,418 L562,345 L595,475',PC.r,9);
+    B.ln('M440,475 L462,410 L490,442 L515,388 L542,475',PC.o,7);
+    B.ln('M95,145 L135,100 L118,90 L160,45',PC.o,7); B.ln('M238,55 L262,88',PC.o,6); B.ln('M445,62 L468,40',PC.r,6);
+    B.ln('M760,40 L790,75 L770,85 L805,130',PC.r,7); B.ln('M890,90 L910,115',PC.o,6);
+    B.ic('flame',140,455,64,PC.o); B.ic('flame',860,455,64,PC.r);
+  }},
+  {id:'pets', label:'Cats & Dogs', c:'#a8896e', art:B=>{
+    B.ic('cat',120,90,52,PC.v); B.ic('cat',350,68,52,PC.p); B.ic('cat',250,520,36,PC.t);
+    B.ic('dog',615,75,52,PC.br); B.ic('dog',780,100,52,PC.o); B.ic('dog',120,480,52,PC.b);
+    B.ln('M685,432 L810,360 L935,432',PC.r,8); B.ln('M712,415 L712,565 L908,565 L908,415',PC.br,6);
+    B.ln('M790,565 L790,508 C790,478 832,478 832,508 L832,565',PC.o,6); B.ln('M735,450 h40 v26 h-40 z',PC.b,5);
+  }},
+  {id:'space', label:'Space', c:'#8fa9bf', art:B=>{
+    B.ln('M140,252 L104,212 L104,130 L150,68 L196,130 L196,212 L160,252 Z',PC.b,7); B.ln(ell(150,150,26,15),PC.t,6);
+    B.ln('M104,190 L58,232 L104,226',PC.r,6); B.ln('M196,190 L242,232 L196,226',PC.r,6); B.ln('M118,258 L134,292 L150,264 L166,292 L182,258',PC.o,7);
+    B.ln(ell(830,92,55,55),PC.v,6); B.ln(ell(830,98,132,22),PC.p,5); B.ln('M815,70 L840,82',PC.v,4);
+    [[300,85,24,PC.o],[420,70,24,PC.b],[395,145,22,PC.v],[640,120,22,PC.b],[90,460,24,PC.v],[270,520,22,PC.o],[880,450,24,PC.o],[720,500,22,PC.v],[580,60,20,PC.y]].forEach(a=>B.ic('star',...a));
+    B.ln('M70,600 Q500,470 930,600',PC.lb,6); B.ln(ell(230,565,34,9)+' '+ell(470,530,52,13)+' '+ell(690,555,26,8),PC.lb,5);
+  }},
+  {id:'dragon', label:'Dragon', c:'#6fa9a0', art:B=>{
+    B.ln('M60,140 L110,150 L200,120 L300,124 L400,110 L500,114 L600,100 L650,86 L700,110 L760,92 L822,106 L842,126 L792,132 L730,150 L650,140 L540,156 L420,166 L310,160 L200,170 L110,165 Z',PC.t,6);
+    B.ln('M700,110 L690,70 L720,96 L736,60 L748,96',PC.t,5); B.ln('M330,125 L300,38 L380,70 L452,30 L472,108',PC.g,6); B.ln('M338,100 L360,78 L402,95 L440,68',PC.g,4);
+    B.ln('M380,165 L362,206 L402,206 M600,152 L620,196 L656,196',PC.v,5); B.ln(ell(793,110,8,5),PC.o,5);
+    B.ic('flame',885,160,42,PC.o);
+    B.ln('M280,590 L280,450 L300,450 L300,430 L325,430 L325,450 L345,450 L345,430 L370,430 L370,470 L630,470 L630,430 L655,430 L655,450 L675,450 L675,430 L700,430 L700,450 L720,450 L720,590',PC.v,6);
+    B.ln('M450,590 L450,532 L470,516 L530,516 L550,532 L550,590',PC.v,5);
+    B.ln('M300,430 L300,382 L346,397 L300,412',PC.o,5); B.ln('M690,430 L690,396',PC.o,5);
+  }},
+  {id:'rainbow', label:'Rainbow', c:'#c98aa9', art:B=>{
+    [PC.r,PC.o,PC.y,PC.g,PC.b,PC.v].forEach((c,i)=>{ const rx=395-i*20, ry=215-i*20; B.ln(`M${500-rx},255 A${rx},${ry} 0 0 1 ${500+rx},255`,c,13,true); });
+    B.ic('cloud',135,262,62,PC.lb); B.ic('cloud',865,262,62,PC.lb); B.ic('sun',860,500,70,PC.o);
+  }},
+  {id:'sweet', label:'Sweet', c:'#d491b0', art:B=>{
+    B.ln('M70,230 Q150,120 290,100',PC.y,9); B.ln('M100,245 Q175,145 290,118',PC.p,5); B.ln('M130,260 Q200,170 290,136',PC.b,4);
+    B.ln('M865,40 A78,68 0 1 1 790,165',PC.b,6); B.ic('star',835,112,34,PC.v); B.ic('star',305,104,40,PC.y);
+    [['heart',220,52,42,PC.p],['heart',360,95,32,PC.r],['heart',905,190,34,PC.p],['heart',120,330,30,PC.p],['heart',900,330,30,PC.p],['heart',70,500,34,PC.p],['heart',620,520,36,PC.r],
+     ['apple',890,250,34,PC.r],['apple',150,520,36,PC.r],['apple',360,580,32,PC.r],['apple',905,470,30,PC.p],['flower',100,60,34,PC.p]].forEach(([t,...a])=>B.ic(t,...a));
+    B.ln('M90,560 Q500,545 900,505',PC.p,5);
+  }},
+  {id:'lab', label:'Science Lab', c:'#6f9fb0', art:B=>{
+    B.ic('flask',120,135,66,PC.t,-8); B.ic('flask',885,475,58,PC.v,8); B.ic('atom',860,110,66,PC.b); B.ic('atom',310,85,36,PC.p,20);
+    [[55,255,34,PC.t],[180,55,26,PC.t],[815,380,30,PC.v],[935,560,24,PC.v],[625,70,26,PC.b]].forEach(a=>B.ic('bubble',...a));
+    B.ln('M60,560 C120,500 180,500 240,560 C300,620 360,620 420,560',PC.p,6); B.ln('M60,560 C120,620 180,620 240,560 C300,500 360,500 420,560',PC.b,6);
+    B.ln('M90,535 L90,585 M150,520 L150,600 M210,535 L210,585 M270,535 L270,585 M330,520 L330,600 M390,535 L390,585',PC.y,4);
+    B.ln('M560,575 L720,575',PC.t,5,true);
+  }}
+];
+const PRESET_BY_ID = Object.fromEntries(PRESETS.map(p=>[p.id,p]));
+function presetArt(id, anim){ const p=PRESET_BY_ID[id]; if(!p) return ''; const B=artBuilder(anim); p.art(B); return B.html; }
+function randomPresetId(){ return PRESETS[Math.floor(Math.random()*PRESETS.length)].id; }
+
 function stageInner(d, name, o={}){
   const fs=nameFS(name);
-  let s = `<g class="nm"><text class="stage-name" x="500" y="300" text-anchor="middle" dominant-baseline="central"
-    fill="${esc(d.c||'#7d93a6')}" stroke="#eef2f4" stroke-width="${(fs*0.11).toFixed(1)}" font-size="${fs.toFixed(1)}">${esc(name)}</text></g>`;
+  const nc = /^#[0-9a-f]{6}$/i.test(d.c||'') ? d.c : '#7d93a6';
+  let s = (d.bg ? `<g class="bg">${presetArt(d.bg, o.anim)}</g>` : '') +
+    `<g class="nm"><text class="stage-name" x="500" y="300" text-anchor="middle" dominant-baseline="central"
+    fill="${nc}" stroke="${shade(nc,.8)}" stroke-width="${(fs*0.11).toFixed(1)}" font-size="${fs.toFixed(1)}">${esc(name)}</text></g>`;
   (d.dr||[]).forEach((st,i)=>{
     s += `<path d="${pathFromPts(st.p)}" fill="none" stroke="${esc(st.c)}" stroke-width="${Number(st.w)||10}" stroke-linecap="round" stroke-linejoin="round"
       ${o.anim?`pathLength="1" class="drawin" style="animation-delay:${(0.35+Math.min(i,25)*0.05).toFixed(2)}s"`:''}/>`;
@@ -713,8 +919,7 @@ function stageInner(d, name, o={}){
 let revealTimer, revealOutTimer;
 function showReveal(sid, secs){
   const name = displayNames(activeStudents())[sid]; if(!name) return;
-  const d = designFor(sid) || defaultDesign(sid);
-  playReveal(name, d, secs);
+  playReveal(name, designFor(sid) || undecoratedDesign(sid), secs);
 }
 function playReveal(name, d, secs){
   clearTimeout(revealOutTimer);
@@ -753,7 +958,9 @@ function publishRoster(){
   const out={};
   Object.entries(S.classes).forEach(([cid,c])=>{ out[cid]={name:c.name||'', students:displayNames(studentsOf(cid))}; });
   const j=JSON.stringify(out); if(j===lastRosterJSON) return; lastRosterJSON=j;
-  Store.updatePub({roster: out});
+  Store.updatePub({roster: out}).then(()=>{ S.rosterError=false; },
+    e=>{ lastRosterJSON=''; S.rosterError=true; maybeRenderSetup();
+         toast('⚠️ Couldn\'t share the class list with the student page. Check the "nameDecor" Firebase rules, then reload.'); });
 }
 // Designs are stored under the student's current PIN: designs/{cid}/{sid}/{pin}
 function designEntry(sid){
@@ -781,15 +988,44 @@ function printPins(cid){
   area.innerHTML = `<div class="slips">${studs.map(s=>`<div class="slip"><div class="slip-t">Decorate Your Name · ${esc(c.name)}</div>
     <div class="slip-n">${esc(names[s.id])}</div><div class="slip-p">PIN: <b>${esc(c.students[s.id].pin)}</b></div>
     <div class="slip-h">Keep this secret! It's what lets you change your design.</div></div>`).join('')}</div>`;
-  document.body.classList.add('printing');
-  setTimeout(()=>{ window.print(); document.body.classList.remove('printing'); }, 50);
+  // Opened directly (e.g. GitHub Pages): print right here.
+  if(window.self === window.top){
+    document.body.classList.add('printing');
+    setTimeout(()=>{ window.print(); document.body.classList.remove('printing'); }, 50);
+    return;
+  }
+  // Inside a Google Sites embed, printing is blocked, so open the slips as their own page in a new tab
+  // (or download them if new tabs are blocked too).
+  const css = `body{font-family:Montserrat,Arial,sans-serif;margin:16px}
+    .bar{background:#111;color:#fff;padding:10px 14px;border-radius:10px;margin-bottom:14px;display:flex;gap:12px;align-items:center}
+    .bar button{background:#ce1f07;color:#fff;border:none;border-radius:8px;padding:8px 14px;font-weight:700;cursor:pointer}
+    .slips{display:grid;grid-template-columns:1fr 1fr 1fr}
+    .slip{border:1px dashed #999;padding:14px;text-align:center;break-inside:avoid}
+    .slip-t{font-size:10px;color:#666;text-transform:uppercase;letter-spacing:1px}
+    .slip-n{font-size:22px;font-weight:800;margin:6px 0}.slip-p{font-size:18px}.slip-p b{letter-spacing:3px}
+    .slip-h{font-size:9px;color:#666;margin-top:6px}
+    @media print{.bar{display:none}body{margin:0}}`;
+  const html = `<!DOCTYPE html><html><head><meta charset="UTF-8"><title>PIN slips - ${esc(c.name)}</title>
+    <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;700;800&display=swap" rel="stylesheet"><style>${css}</style></head>
+    <body><div class="bar"><b>PIN slips: ${esc(c.name)}</b><button onclick="print()">🖨 Print</button>
+    <span>If the button does nothing, press Ctrl+P.</span></div>${area.innerHTML}
+    <script>setTimeout(function(){try{print()}catch(e){}},600)<\/script></body></html>`;
+  area.innerHTML='';
+  const url = URL.createObjectURL(new Blob([html], {type:'text/html'}));
+  const w = window.open(url, '_blank');
+  if(!w){
+    const a=document.createElement('a'); a.href=url; a.download=`PIN slips - ${(c.name||'class').replace(/[^\w -]/g,'')}.html`;
+    document.body.appendChild(a); a.click(); a.remove();
+    toast('PIN slips downloaded. Open the file and print it.');
+  }
+  setTimeout(()=>URL.revokeObjectURL(url), 60000);
 }
 
 /* ----- Decoration editor (used by both the teacher app and the student page) ----- */
 let ED = null;
 function openEditor({name, design, onSave, onClose, fullPage}){
   ED = { name, d: JSON.parse(JSON.stringify(design)), onSave, onClose, fullPage,
-         tab:'draw', color:DRAW_COLORS[0], brush:BRUSHES[1], sel:null, hist:[] };
+         tab:'bg', color:DRAW_COLORS[0], brush:BRUSHES[1], sel:null, hist:[] };
   const el=$('#editor'); el.classList.remove('hidden'); el.classList.toggle('fullpage', !!fullPage);
   if(fullPage && el.parentElement!==$('#app')) $('#app').appendChild(el);   // student page: editor sits inside the page frame
   el.innerHTML = `
@@ -802,7 +1038,7 @@ function openEditor({name, design, onSave, onClose, fullPage}){
         ${onClose?'<button class="btn" id="edClose">Close</button>':''}
       </div>
       <div class="ed-stage"><svg id="edSvg" viewBox="0 0 1000 600" preserveAspectRatio="xMidYMid meet"></svg></div>
-      <div class="ed-tabs">${[['draw','✏️ Draw'],['stickers','😀 Stickers'],['color','🎨 Name color'],['anim','🎬 Animation']]
+      <div class="ed-tabs">${[['bg','🖼️ Background'],['draw','✏️ Draw'],['stickers','😀 Stickers'],['color','🎨 Name color'],['anim','🎬 Animation']]
         .map(([k,l])=>`<button class="ed-tab" data-t="${k}">${l}</button>`).join('')}</div>
       <div class="ed-panel" id="edPanel"></div>
       <div class="ed-msg" id="edMsg"></div>
@@ -833,7 +1069,19 @@ function renderEdStage(){
 function renderEdPanel(){
   document.querySelectorAll('.ed-tab').forEach(b=>b.classList.toggle('active', b.dataset.t===ED.tab));
   const p=$('#edPanel'), d=ED.d;
-  if(ED.tab==='draw'){
+  if(ED.tab==='bg'){
+    const mini = (bg,c) => `<svg viewBox="0 0 1000 600"><rect width="1000" height="600" fill="#eef2ee"/>${stageInner({bg, c, dr:[], st:[]}, ED.name)}</svg>`;
+    p.innerHTML = `<div class="hint">Pick a background to start from. You can still draw and add stickers on top. Picking one also sets a matching name color (change it in 🎨 Name color).</div>
+      <div class="bgpick">
+        <button class="bgbtn ${!d.bg?'on':''}" data-bg="">${mini('', d.c)}None</button>
+        ${PRESETS.map(pr=>`<button class="bgbtn ${d.bg===pr.id?'on':''}" data-bg="${pr.id}">${mini(pr.id, pr.c)}${esc(pr.label)}</button>`).join('')}
+      </div>`;
+    p.querySelectorAll('.bgbtn').forEach(b=>b.onclick=()=>{
+      edSnap(); const id=b.dataset.bg; d.bg=id||null;
+      if(id){ d.c=PRESET_BY_ID[id].c; if((d.an||'confetti')==='confetti') d.an='pop'; }
+      renderEdStage(); renderEdPanel();
+    });
+  } else if(ED.tab==='draw'){
     p.innerHTML = `<div class="row">${DRAW_COLORS.map(c=>`<button class="sw ${c===ED.color?'on':''}" data-c="${c}" style="background:${c}"></button>`).join('')}</div>
       <div class="row">${BRUSHES.map(w=>`<button class="brush ${w===ED.brush?'on':''}" data-w="${w}"><span style="width:${w}px;height:${w}px;background:${ED.color}"></span></button>`).join('')}
       <span class="spacer"></span><button class="btn" id="edClearDraw">Clear drawing</button></div>
@@ -921,7 +1169,9 @@ function bootStudent(){
   firebase.auth().onAuthStateChanged(u=>{
     if(!u) return;
     $('#studentView').classList.remove('hidden');
-    firebase.database().ref(`${PUB}/${TEACHER_UID}/roster`).on('value', s=>{ ST.roster=s.val()||{}; if(!ED) renderStudent(); });
+    firebase.database().ref(`${PUB}/${TEACHER_UID}/roster`).on('value',
+      s=>{ ST.roster=s.val()||{}; if(!ED) renderStudent(); },
+      e=>{ $('#studentView').innerHTML=`<div class="empty">Can't read the class list (${esc(e.code||e.message)}).<br>Check the "nameDecor" Firebase rules.</div>`; });
   });
 }
 function renderStudent(msg){
@@ -930,7 +1180,8 @@ function renderStudent(msg){
   const names = cls ? Object.entries(cls.students||{}).sort((a,b)=>a[1].localeCompare(b[1])) : [];
   v.innerHTML = `<div class="stu">
     <h2>1. Pick your class</h2>
-    <div class="row">${ids.map(id=>`<button class="btn ${id===ST.cid?'red':''} stu-c" data-c="${id}">${esc(ST.roster[id].name)}</button>`).join('') || '<span class="note">No classes yet.</span>'}</div>
+    <div class="row">${ids.map(id=>`<button class="btn ${id===ST.cid?'red':''} stu-c" data-c="${id}">${esc(ST.roster[id].name)}</button>`).join('') || `<span class="note">No classes found for teacher ID <code>${esc(TEACHER_UID)}</code>.<br>
+      Teacher: open Class Points, sign in, and check that this ID matches the one in Setup → Name decorations → "Set up the student page".</span>`}</div>
     ${cls ? `<h2>2. Pick your name</h2><div class="row">${names.map(([sid,n])=>`<button class="btn ${sid===ST.sid?'dark':''} stu-n" data-s="${sid}">${esc(n)}</button>`).join('')}</div>` : ''}
     ${ST.sid ? `<h2>3. Type your PIN</h2><div class="row"><input class="field" id="stuPin" inputmode="numeric" maxlength="4" placeholder="4 digits" style="width:120px;font-size:20px;letter-spacing:4px">
       <button class="btn red" id="stuGo">Start decorating</button></div>` : ''}
@@ -1101,6 +1352,20 @@ function renderSetup(){
           <div class="row"><button class="btn dark savesay">Save pronunciations</button></div>
         </details>` : ''}
       </div>`; }).join('')}
+    <div class="card">
+      <h3>🔔 Sound effects</h3>
+      <div class="row"><label><input type="checkbox" id="sfxOn" ${sfxOn()?'checked':''}> Play a sound when points are given or taken away</label></div>
+      <div class="row">Positive points:
+        <select class="field" id="sfxPos">${Object.entries(SFX.pos).map(([k,v])=>`<option value="${k}" ${(S.settings.sfxPos||'chime')===k?'selected':''}>${v.label}</option>`).join('')}</select>
+        <button class="btn" id="sfxPosTest">▶</button>
+        &nbsp; Negative points:
+        <select class="field" id="sfxNeg">${Object.entries(SFX.neg).map(([k,v])=>`<option value="${k}" ${(S.settings.sfxNeg||'boop')===k?'selected':''}>${v.label}</option>`).join('')}</select>
+        <button class="btn" id="sfxNegTest">▶</button></div>
+      <div class="row">Volume: <input type="range" id="sfxVol" min="0.1" max="1" step="0.1" value="${S.settings.sfxVol!=null?S.settings.sfxVol:0.7}"></div>
+      <div class="row"><label><input type="checkbox" id="sfxInc" ${S.settings.sfxIncorrect?'checked':''}> Also play the negative sound for an incorrect answer in the Picker</label></div>
+      <div class="row"><button class="btn dark" id="saveSfx">Save sound settings</button></div>
+      <div class="hint">Correct answers in the Picker play the positive sound. Incorrect answers are silent unless you check the box above, so nobody gets "womp womped" for trying.</div>
+    </div>
     ${canSpeak ? `<div class="card">
       <h3>Speech</h3>
       <div class="row">Voice:
@@ -1135,6 +1400,12 @@ function renderSetup(){
       <div class="row"><label><input type="checkbox" id="setReveal" ${S.settings.reveal!==false?'checked':''}> Full-screen name reveal</label>
         for <input class="field" type="number" id="setRevealSecs" min="1" max="15" value="${S.settings.revealSecs||4}" style="width:60px"> seconds
         <button class="btn" id="testReveal">Preview</button></div>
+      <div class="row">Students without a design get:
+        <select class="field" id="setDefaultBg">
+          <option value="random" ${(S.settings.defaultBg||'random')==='random'?'selected':''}>A random background each time</option>
+          <option value="classic" ${S.settings.defaultBg==='classic'?'selected':''}>Classic confetti</option>
+          ${PRESETS.map(p=>`<option value="${p.id}" ${S.settings.defaultBg===p.id?'selected':''}>${esc(p.label)}</option>`).join('')}
+        </select></div>
       <div class="row"><button class="btn dark" id="saveScore">Save</button></div>
       <div class="hint">Incorrect answers are still logged at 0 points, so the Report can show each student's accuracy.
         Click anywhere on the reveal to close it early.</div>
@@ -1193,6 +1464,12 @@ function renderSetup(){
       Store.update(upd).then(()=>toast('Pronunciations saved'));
     };
   });
+  $('#sfxPosTest').onclick = () => playSfx('pos', $('#sfxPos').value, Number($('#sfxVol').value));
+  $('#sfxNegTest').onclick = () => playSfx('neg', $('#sfxNeg').value, Number($('#sfxVol').value));
+  $('#saveSfx').onclick = () => Store.update({
+    'settings/sfx':$('#sfxOn').checked, 'settings/sfxPos':$('#sfxPos').value, 'settings/sfxNeg':$('#sfxNeg').value,
+    'settings/sfxVol':Number($('#sfxVol').value), 'settings/sfxIncorrect':$('#sfxInc').checked
+  }).then(()=>toast('Sound settings saved'));
   if($('#saveSpeech')){
     const cur = () => ({voice:$('#voiceSel').value||null, rate:Number($('#rateSel').value)});
     $('#testVoice').onclick = () => { const keep={...S.settings}; Object.assign(S.settings,cur()); speak('Ready? Let\'s see who it is.'); S.settings=keep; };
@@ -1215,9 +1492,14 @@ function renderSetup(){
   };
   $('#saveScore').onclick = () => Store.update({
     'settings/correct':parseInt($('#setCor').value,10)||0, 'settings/incorrect':parseInt($('#setInc').value,10)||0,
-    'settings/reveal':$('#setReveal').checked, 'settings/revealSecs':Math.min(15,Math.max(1,parseInt($('#setRevealSecs').value,10)||4))
+    'settings/reveal':$('#setReveal').checked, 'settings/defaultBg':$('#setDefaultBg').value, 'settings/revealSecs':Math.min(15,Math.max(1,parseInt($('#setRevealSecs').value,10)||4))
   }).then(()=>toast('Picker settings saved'));
-  $('#testReveal').onclick = () => { const s=activeStudents(); if(s.length) showReveal(s[Math.floor(Math.random()*s.length)].id, parseInt($('#setRevealSecs').value,10)||4); };
+  $('#testReveal').onclick = () => {
+    const s=activeStudents(); if(!s.length) return;
+    const keep=S.settings.defaultBg; S.settings.defaultBg=$('#setDefaultBg').value;   // preview what's chosen, even before saving
+    showReveal(s[Math.floor(Math.random()*s.length)].id, parseInt($('#setRevealSecs').value,10)||4);
+    S.settings.defaultBg=keep;
+  };
 }
 const RULES_TEXT = `"${ROOT}": {
   "$uid": {
@@ -1250,6 +1532,7 @@ function decorCard(){
   const studs=activeStudents(), names=displayNames(studs);
   return `<div class="card" id="decorCard">
     <h3>🎨 Name decorations: ${esc(cls.name)}</h3>
+    ${S.rosterError ? `<div class="err" style="margin-bottom:8px">⚠️ The class list couldn't be shared with the student page (permission denied). Re-check the "nameDecor" rules from the Firebase rules box below, publish them, then reload this page.</div>` : ''}
     <div class="hint">Decorated names show on the full-screen picker reveal. Students decorate on their Chromebooks using their PIN, or you can make or fix any design here.
       Switch classes with the menu at the top.</div>
     <div class="row">
