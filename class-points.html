@@ -739,12 +739,18 @@ function doPick(from){
   const winner=pool[arr[0]%pool.length];
   const cid=S.cid, finish = () => {
     S.rolling=false;
+    // pick the design once so this screen and the classroom display show the same art
+    const design = designFor(winner.id) || undecoratedDesign(winner.id);
+    const dname = displayNames(activeStudents())[winner.id];
     if(S.settings.reveal!==false){
       if(from==='mini' && PIP){ const mode=S.settings.miniReveal||'mini'; if(mode!=='off') miniReveal(winner.id, mode==='grow'); }
-      else showReveal(winner.id);
+      else playReveal(dname, design);
     }
     if(speechOn()) speak(spokenName(winner.id));
-    Store.update({[`picker/${cid}/current`]:winner.id, [`picker/${cid}/called/${winner.id}`]:Date.now(), [`picker/${cid}/scored`]:null});
+    const upd = {[`picker/${cid}/current`]:winner.id, [`picker/${cid}/called/${winner.id}`]:Date.now(), [`picker/${cid}/scored`]:null};
+    // Classroom Display (iPad) plays the same reveal
+    if(S.settings.displayPicks!==false) upd['live'] = { name:dname, d:JSON.stringify(design), cls:(curClass()||{}).name||'', t:Store.ts(), secs:S.settings.revealSecs||4 };
+    Store.update(upd);
   };
   if(pool.length===1){ finish(); return; }
   S.rolling=true;
@@ -1786,6 +1792,7 @@ function renderSetup(){
           <option value="classic" ${S.settings.defaultBg==='classic'?'selected':''}>Classic confetti</option>
           ${PRESETS.map(p=>`<option value="${p.id}" ${S.settings.defaultBg===p.id?'selected':''}>${esc(p.label)}</option>`).join('')}
         </select></div>
+      <div class="row"><label><input type="checkbox" id="setDisplay" ${S.settings.displayPicks!==false?'checked':''}> Also show picked names on the Classroom Display (iPad)</label></div>
       <div class="row"><button class="btn dark" id="saveScore">Save</button></div>
       <div class="hint">Incorrect answers are still logged at 0 points, so the Report can show each student's accuracy.
         Click anywhere on the reveal to close it early.</div>
@@ -1879,7 +1886,7 @@ function renderSetup(){
   };
   $('#saveScore').onclick = () => Store.update({
     'settings/correct':parseInt($('#setCor').value,10)||0, 'settings/incorrect':parseInt($('#setInc').value,10)||0,
-    'settings/reveal':$('#setReveal').checked, 'settings/defaultBg':$('#setDefaultBg').value, 'settings/revealSecs':Math.min(15,Math.max(1,parseInt($('#setRevealSecs').value,10)||4))
+    'settings/reveal':$('#setReveal').checked, 'settings/displayPicks':$('#setDisplay').checked, 'settings/defaultBg':$('#setDefaultBg').value, 'settings/revealSecs':Math.min(15,Math.max(1,parseInt($('#setRevealSecs').value,10)||4))
   }).then(()=>toast('Picker settings saved'));
   $('#testReveal').onclick = () => {
     const s=activeStudents(); if(!s.length) return;
