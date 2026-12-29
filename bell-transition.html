@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Bell & Transitions Prototype</title>
+  <style>
+    body { font-family: system-ui, sans-serif; display: grid; place-items: center; min-height: 100vh; margin: 0; background: #f6f7f9; }
+    .grid { display: grid; grid-template-columns: repeat(2, 160px); gap: 16px; }
+    .tile {
+      border: 0; border-radius: 16px; padding: 24px 16px; cursor: pointer;
+      display: flex; flex-direction: column; align-items: center; gap: 8px;
+      font-size: 16px; font-weight: 600; box-shadow: 0 2px 8px rgba(0,0,0,.08);
+      user-select: none;
+    }
+    .bell { background: #fff3c4; }
+    .transitions { background: #ffe0e9; }
+    .meta { font-size: 12px; font-weight: 500; opacity: 0.75; }
+  </style>
+</head>
+<body>
+  <div class="grid">
+    <button id="bellBtn" class="tile bell" type="button">
+      <span>Bell</span>
+      <span id="bellCount" class="meta">0 rings</span>
+    </button>
+    <button id="transBtn" class="tile transitions" type="button">
+      <span>Transitions</span>
+      <span id="transStatus" class="meta">Ready</span>
+    </button>
+  </div>
+
+  <script>
+    let audioCtx;
+    let bellCount = 0;
+
+    function playBell() {
+      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      const now = audioCtx.currentTime;
+
+      // Two slightly detuned partials give a cleaner chime than a single sine wave.
+      [880, 1318.5].forEach((freq, i) => {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = i === 0 ? "sine" : "triangle";
+        osc.frequency.setValueAtTime(freq, now);
+
+        gain.gain.setValueAtTime(0.0001, now);
+        gain.gain.exponentialRampToValueAtTime(i === 0 ? 0.25 : 0.08, now + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + 1.4);
+
+        osc.connect(gain).connect(audioCtx.destination);
+        osc.start(now);
+        osc.stop(now + 1.45);
+      });
+
+      bellCount += 1;
+      document.getElementById("bellCount").textContent = `${bellCount} rings`;
+    }
+
+    const prompts = [
+      { label: "Pack Up", seconds: 30 },
+      { label: "Line Up", seconds: 20 },
+      { label: "Quiet Reset", seconds: 15 }
+    ];
+    let stepIndex = 0;
+    let countdownId = null;
+
+    function startTransition() {
+      clearInterval(countdownId);
+      const current = prompts[stepIndex % prompts.length];
+      stepIndex += 1;
+
+      let remaining = current.seconds;
+      const statusEl = document.getElementById("transStatus");
+      statusEl.textContent = `${current.label} · ${remaining}s`;
+
+      if ("speechSynthesis" in window) {
+        speechSynthesis.cancel();
+        speechSynthesis.speak(new SpeechSynthesisUtterance(current.label));
+      }
+
+      countdownId = setInterval(() => {
+        remaining -= 1;
+        if (remaining <= 0) {
+          clearInterval(countdownId);
+          statusEl.textContent = "Done";
+          playBell();
+        } else {
+          statusEl.textContent = `${current.label} · ${remaining}s`;
+        }
+      }, 1000);
+    }
+
+    function attachReset(el, onReset) {
+      let timer = null;
+      el.addEventListener("contextmenu", (e) => { e.preventDefault(); onReset(); });
+      el.addEventListener("pointerdown", () => { timer = setTimeout(onReset, 600); });
+      ["pointerup", "pointerleave", "pointercancel"].forEach((evt) =>
+        el.addEventListener(evt, () => clearTimeout(timer))
+      );
+    }
+
+    const bellBtn = document.getElementById("bellBtn");
+    const transBtn = document.getElementById("transBtn");
+
+    bellBtn.addEventListener("click", playBell);
+    transBtn.addEventListener("click", startTransition);
+
+    attachReset(bellBtn, () => {
+      bellCount = 0;
+      document.getElementById("bellCount").textContent = "0 rings";
+    });
+
+    attachReset(transBtn, () => {
+      clearInterval(countdownId);
+      stepIndex = 0;
+      document.getElementById("transStatus").textContent = "Ready";
+    });
+  </script>
+</body>
+</html>
